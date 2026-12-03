@@ -1,0 +1,1391 @@
+<!doctype html>
+<html lang="en"><head>
+    <script>
+      (function() {
+        // Capture host references before any artifact code runs: Window.parent
+        // is [Replaceable] (a top-level `var parent` in artifact code would
+        // replace the accessor with a data property), and a top-level
+        // `const crypto` would shadow the global — either would otherwise
+        // silently break the bridge for artifacts that worked before.
+        const realParent = window.parent;
+        const downloadTarget = '/';
+        const cryptoObj = window.crypto;
+        const RealURL = URL;
+        const realDecodeURIComponent = decodeURIComponent;
+        const RealTextEncoder = TextEncoder;
+        const realAtob = atob;
+        const realHistory = window.history;
+        const RealHashChangeEvent = window.HashChangeEvent;
+        const realDispatchEvent = window.dispatchEvent.bind(window);
+        // html-to-image is only used by takeScreenshot: fetched on first use, not as a
+        // parser-blocking tag. Native fetch, captured before the proxy override below.
+        const realFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+        const HTML_TO_IMAGE_SRC = "https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.13/html-to-image.min.js";
+        const HTML_TO_IMAGE_INTEGRITY = "sha512-iZ2ORl595Wx6miw+GuadDet4WQbdSWS3JLMoNfY8cRGoEFy6oT3G9IbcrBeL6AfkgpA51ETt/faX6yLV+/gFJg==";
+        let htmlToImageLoad = null;
+        const loadHtmlToImage = () => {
+          if (!htmlToImageLoad) {
+            htmlToImageLoad = (realFetch
+              ? realFetch(HTML_TO_IMAGE_SRC, { integrity: HTML_TO_IMAGE_INTEGRITY, credentials: 'omit', referrerPolicy: 'no-referrer' })
+              : Promise.reject(new Error('fetch unavailable'))
+            )
+              .then((res) => {
+                if (!res.ok) throw new Error('html-to-image failed to load (' + res.status + ')');
+                return res.text();
+              })
+              .then((source) => {
+                // UMD bundle: hide the artifact's AMD/CommonJS globals so it takes the
+                // window-global branch; inline script text runs synchronously on insert.
+                const hidden = ['define', 'module', 'exports'].map((k) => {
+                  const entry = { k, own: Object.prototype.hasOwnProperty.call(window, k), v: window[k] };
+                  try { window[k] = undefined; } catch (e) {}
+                  return entry;
+                });
+                try {
+                  const el = document.createElement('script');
+                  el.text = source;
+                  (document.head || document.documentElement).appendChild(el);
+                } finally {
+                  hidden.forEach(({ k, own, v }) => {
+                    try { if (own) { window[k] = v; } else { delete window[k]; } } catch (e) {}
+                  });
+                }
+                if (!window.htmlToImage) throw new Error('html-to-image unavailable after load');
+                return window.htmlToImage;
+              });
+            // A failed load may be transient; let the next screenshot retry.
+            htmlToImageLoad.catch(() => { htmlToImageLoad = null; });
+          }
+          return htmlToImageLoad;
+        };
+        // crypto.randomUUID exists only in Secure Contexts; fall back to a
+        // unique non-crypto id elsewhere (http://LAN-IP dev flows) —
+        // uniqueness is what the bridge needs, unpredictability is
+        // defense-in-depth on top of the source guards.
+        const newRequestId =
+          cryptoObj && typeof cryptoObj.randomUUID === "function"
+            ? function () { return cryptoObj.randomUUID(); }
+            : function () { return Date.now() + "-" + Math.random(); };
+
+        // Bridge request ids are crypto-random (not sequential) so they
+        // cannot be predicted by other frames in the tab.
+        let callbacksMap = new Map();
+        let streamControllers = new Map();
+        
+        window.claude = {
+          complete: (prompt) => {
+            return new Promise((resolve, reject) => {
+              const id = newRequestId();
+              callbacksMap.set(id, { resolve, reject });
+              realParent.postMessage({ type: 'claudeComplete', id, prompt }, '*');
+            });
+          }
+        };
+
+        // storage.get and .list calls not yet answered, read by the parent at this frame's 'load' (an answer may restyle the page); counted
+        // here, not there, because WebKit can run this frame's 'load' in the parent before a message posted while parsing has arrived.
+        let storageReadsOut = 0;
+        try { Object.defineProperty(window, '__storageReadsOut', { configurable: true, get: () => storageReadsOut }); } catch (e) {}
+        window.storage = {
+          get: (key, shared = false) => {
+            return new Promise((resolve, reject) => {
+              const id = newRequestId();
+              callbacksMap.set(id, { resolve, reject });
+              realParent.postMessage({ type: 'storageGet', id, key, shared }, '*');
+              storageReadsOut += 1;
+            });
+          },
+          set: (key, value, shared = false) => {
+            return new Promise((resolve, reject) => {
+              const id = newRequestId();
+              callbacksMap.set(id, { resolve, reject });
+              realParent.postMessage({ type: 'storageSet', id, key, value, shared }, '*');
+            });
+          },
+          delete: (key, shared = false) => {
+            return new Promise((resolve, reject) => {
+              const id = newRequestId();
+              callbacksMap.set(id, { resolve, reject });
+              realParent.postMessage({ type: 'storageDelete', id, key, shared }, '*');
+            });
+          },
+          list: (prefix, shared = false) => {
+            return new Promise((resolve, reject) => {
+              const id = newRequestId();
+              callbacksMap.set(id, { resolve, reject });
+              realParent.postMessage({ type: 'storageList', id, prefix, shared }, '*');
+              storageReadsOut += 1;
+            });
+          }
+        };
+
+        let pendingBlobs = new Map();
+        URL.createObjectURL = (blob) => {
+          // Store the blob and create an ID and URL for it
+          const blobId = `blob-${Date.now()}-${Math.random()}`;
+          pendingBlobs.set(blobId, blob);
+          return `blob-request://${blobId}`;
+        };
+
+        URL.revokeObjectURL = (url) => {
+          // Remove the blob from our store
+          const blobId = url.replace("blob-request://", "");
+          pendingBlobs.delete(blobId);
+        };
+
+        const getBlobFromURL = (url) => {
+          const blobId = url.replace("blob-request://", "");
+          return pendingBlobs.get(blobId);
+        };
+
+        // Override global fetch with streaming support
+        window.fetch = (url, init = {}) => {
+          return new Promise((resolve, reject) => {
+            const id = newRequestId();
+            const channelId = `fetch-${id}-${Date.now()}`;
+            
+            callbacksMap.set(id, { 
+              resolve: (response) => {
+                // Null-body statuses: Response(stream, {status: 204}) throws
+                // per the Fetch spec, which would escape this resolver and
+                // hang the artifact's await forever.
+                if (response.status === 204 || response.status === 205 || response.status === 304) {
+                  try {
+                    resolve(new Response(null, {
+                      status: response.status,
+                      statusText: response.statusText,
+                      headers: response.headers
+                    }));
+                  } catch (err) {
+                    // Invalid statusText/header bytes can throw here too.
+                    reject(new TypeError(
+                      'Bridge fetch: unconstructable response (status ' + response.status + ')'
+                    ));
+                  }
+                  return;
+                }
+                // Create a ReadableStream for the response body
+                const stream = new ReadableStream({
+                  start(controller) {
+                    streamControllers.set(channelId, controller);
+                  },
+                  cancel() {
+                    streamControllers.delete(channelId);
+                  }
+                });
+                
+                // Create and return the Response with the stream. Response()
+                // requires status in [200, 599]; an opaque/no-cors fetch
+                // forwards status 0, which would throw here and escape the
+                // resolver, hanging the artifact's await. Surface it as a
+                // network-error-shaped rejection instead.
+                try {
+                  resolve(new Response(stream, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: response.headers
+                  }));
+                } catch (err) {
+                  streamControllers.delete(channelId);
+                  reject(new TypeError(
+                    'Bridge fetch: unconstructable response (status ' + response.status + ')'
+                  ));
+                }
+              },
+              reject,
+              channelId
+            });
+            
+            realParent.postMessage({
+              type: 'proxyFetch',
+              id,
+              url,
+              init,
+              channelId
+            }, '*');
+          });
+        };
+
+        window.addEventListener('message', async (event) => {
+          // Only the embedding parent may drive the bridge — sibling and
+          // nested frames can also postMessage into this window.
+          if (event.source !== realParent) return;
+          if (event.data.type === 'takeScreenshot') {
+            // Echo the request's nonce so the requester can correlate the
+            // reply to ITS request — a reply without the expected nonce
+            // (e.g. from a stale pre-remount artifact) is ignored upstream.
+            const screenshotNonce = event.data.nonce;
+            const rootElement = document.getElementById('artifacts-component-root-html');
+            if (!rootElement) {
+              realParent.postMessage({
+                type: 'screenshotError',
+                nonce: screenshotNonce,
+                error: new Error('Root element not found'),
+              }, '*');
+              return;
+            }
+            // Catch CDN load failures and toPng errors so the parent always
+            // gets a response instead of hanging forever.
+            try {
+              const htmlToImage = await loadHtmlToImage();
+              // Draws only the top, 630/1200 of the width tall, as the link preview is 1200x630. `height` also shortens html-to-image's copy of the root and
+              // what its % min- and max-height resolve against, which moves centred content; `style` undoes that. Keep in step with app/page.tsx.
+              const previewHeight = Math.ceil((rootElement.offsetWidth * 630) / 1200);
+              const screenshot = await htmlToImage.toPng(rootElement, {
+                ...(rootElement.offsetHeight > previewHeight && {
+                  height: previewHeight,
+                  style: { height: window.getComputedStyle(rootElement).height, minHeight: '0', maxHeight: 'none' },
+                }),
+                imagePlaceholder:
+                  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAA1JREFUGFdjePDgwX8ACOQDoNsk0PMAAAAASUVORK5CYII=",
+              });
+              realParent.postMessage({
+                type: 'screenshotData',
+                nonce: screenshotNonce,
+                data: screenshot,
+              }, '*');
+            } catch (err) {
+              realParent.postMessage({
+                type: 'screenshotError',
+                nonce: screenshotNonce,
+                error: err instanceof Error ? err : new Error(String(err)),
+              }, '*');
+            }
+          } else if (event.data.type === 'claudeComplete') {
+            const callback = callbacksMap.get(event.data.id);
+            if (!callback) return;
+            if (event.data.error) {
+              callback.reject(new Error(event.data.error));
+            } else {
+              callback.resolve(event.data.completion);
+            }
+            callbacksMap.delete(event.data.id);
+          } else if (event.data.type === 'proxyFetchResponse') {
+            const callback = callbacksMap.get(event.data.id);
+            if (!callback) return;
+            if (event.data.error) {
+              callback.reject(new Error(event.data.error));
+              callbacksMap.delete(event.data.id);
+            } else {
+              // Initial response with headers, status, etc.
+              callback.resolve({
+                status: event.data.status,
+                statusText: event.data.statusText,
+                headers: event.data.headers
+              });
+              // Don't delete the callback yet if streaming
+              if (!event.data.body) {
+                callbacksMap.delete(event.data.id);
+              }
+            }
+          } else if (event.data.type === 'proxyFetchStream') {
+            // Handle streaming data chunks
+            const controller = streamControllers.get(event.data.channelId);
+            if (controller) {
+              if (event.data.error) {
+                controller.error(new Error(event.data.error));
+                streamControllers.delete(event.data.channelId);
+              } else if (event.data.done) {
+                controller.close();
+                streamControllers.delete(event.data.channelId);
+                // Clean up the callback
+                const callback = Array.from(callbacksMap.entries()).find(
+                  ([_, value]) => value.channelId === event.data.channelId
+                );
+                if (callback) {
+                  callbacksMap.delete(callback[0]);
+                }
+              } else if (event.data.chunk) {
+                controller.enqueue(new Uint8Array(event.data.chunk));
+              }
+            }
+          } else if (event.data.type === 'storageGet') {
+            const callback = callbacksMap.get(event.data.id);
+            if (!callback) return;
+            storageReadsOut -= 1;
+            if (event.data.error) {
+              callback.reject(Object.assign(new Error(event.data.error), { code: event.data.code }));
+            } else {
+              callback.resolve(event.data.result);
+            }
+            callbacksMap.delete(event.data.id);
+          } else if (event.data.type === 'storageSet') {
+            const callback = callbacksMap.get(event.data.id);
+            if (!callback) return;
+            if (event.data.error) {
+              callback.reject(new Error(event.data.error));
+            } else {
+              callback.resolve(event.data.result);
+            }
+            callbacksMap.delete(event.data.id);
+          } else if (event.data.type === 'storageDelete') {
+            const callback = callbacksMap.get(event.data.id);
+            if (!callback) return;
+            if (event.data.error) {
+              callback.reject(new Error(event.data.error));
+            } else {
+              callback.resolve(event.data.result);
+            }
+            callbacksMap.delete(event.data.id);
+          } else if (event.data.type === 'storageList') {
+            const callback = callbacksMap.get(event.data.id);
+            if (!callback) return;
+            storageReadsOut -= 1;
+            if (event.data.error) {
+              callback.reject(new Error(event.data.error));
+            } else {
+              callback.resolve(event.data.result);
+            }
+            callbacksMap.delete(event.data.id);
+          }
+        });
+
+        // An SVG <a> exposes href as an SVGAnimatedString; its baseVal is the attribute
+        // as written, so resolve it against the base URL as the browser does for an HTML <a>.
+        const resolvedHref = (linkEl) => {
+          if (typeof linkEl.href === "string") return linkEl.href;
+          const written = linkEl.href?.baseVal;
+          // A same-document SVG link, such as one that begins an animation, stays with the browser.
+          if (!written || written.trim().startsWith("#")) return "";
+          try {
+            return new RealURL(written, linkEl.baseURI).href;
+          } catch (error) {
+            return written;
+          }
+        };
+
+        // This frame's URL is about:srcdoc, so the browser resolves "#id" against the renderer
+        // page and would load that page in the frame instead of scrolling.
+        const sameDocumentFragment = (linkEl) => {
+          const written = linkEl.getAttribute("href")?.trim();
+          if (!written?.startsWith("#") || document.querySelector("base[href]")) return null;
+          return written.slice(1);
+        };
+
+        // Same as focusFragmentTarget in app/page.tsx; change both together.
+        const focusFragmentTarget = (target, focusVisible) => {
+          if (!document.hasFocus() || target === document.body) return;
+          target.focus({ preventScroll: true, focusVisible });
+          if (document.activeElement === target || target.hasAttribute("tabindex")) return;
+          const takeBack = () => {
+            if (document.activeElement === target) return;
+            target.removeAttribute("tabindex");
+            target.removeEventListener("blur", takeBack);
+          };
+          target.setAttribute("tabindex", "-1");
+          target.addEventListener("blur", takeBack);
+          target.focus({ preventScroll: true, focusVisible });
+          takeBack();
+        };
+
+        // Not location.replace: a navigation also scrolls and moves focus. replaceState fires no hashchange, so the page is told here.
+        const moveAddress = (fragment) => {
+          const oldURL = window.location.href;
+          const newURL = new RealURL("#" + fragment, oldURL).href;
+          if (newURL === oldURL) return;
+          try {
+            realHistory.replaceState(realHistory.state, "", newURL);
+          } catch (error) {
+            // Safari and Firefox throw when it is called too often.
+            return;
+          }
+          setTimeout(() => realDispatchEvent(new RealHashChangeEvent("hashchange", { oldURL, newURL })));
+        };
+
+        const scrollToFragment = (fragment, linkEl) => {
+          let decoded = fragment;
+          try {
+            decoded = realDecodeURIComponent(fragment);
+          } catch (error) {}
+          let target = document.getElementById(fragment) ?? document.getElementById(decoded);
+          for (const named of target ? [] : document.getElementsByName(decoded)) {
+            if (named.localName === "a") {
+              target = named;
+              break;
+            }
+          }
+          if (target) {
+            target.scrollIntoView();
+            focusFragmentTarget(target, linkEl.matches(":focus-visible"));
+          } else if (decoded.toLowerCase() === "top") {
+            window.scrollTo(0, 0);
+          } else {
+            return false;
+          }
+          return true;
+        };
+
+        // Same decoder as dataUrlFile in app/page.tsx; change both together.
+        const hexPair = /^[0-9a-f]{2}$/i;
+        const dataUrlFile = (href) => {
+          const hash = href.indexOf("#");
+          const url = hash === -1 ? href : href.slice(0, hash);
+          const comma = url.indexOf(",");
+          if (comma === -1) return null;
+          const header = url.slice(0, comma);
+          const payload = url.slice(comma + 1);
+          const mimeMatch = header.match(/data:([^;]+)/);
+          const mimeType = mimeMatch ? mimeMatch[1] : "application/octet-stream";
+          const declaredBase64 = header
+            .split(";")
+            .slice(1)
+            .some((param) => param.trim().toLowerCase() === "base64");
+          const type = mimeMatch ? mimeMatch[1].trim().toLowerCase() : "";
+          const binaryType = type !== "" && !type.startsWith("text/");
+          if (declaredBase64 || (binaryType && !payload.includes("%"))) {
+            let binary = null;
+            try {
+              binary = realAtob(
+                payload.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))),
+              );
+            } catch (error) {
+              if (declaredBase64) return null;
+            }
+            if (binary !== null) {
+              const bytes = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+              }
+              return { mimeType, data: bytes.buffer };
+            }
+          }
+          const input = new RealTextEncoder().encode(payload);
+          const bytes = new Uint8Array(input.length);
+          let length = 0;
+          for (let i = 0; i < input.length; i++) {
+            if (input[i] === 0x25 && i + 2 < input.length) {
+              const pair = String.fromCharCode(input[i + 1], input[i + 2]);
+              if (hexPair.test(pair)) {
+                bytes[length++] = parseInt(pair, 16);
+                i += 2;
+                continue;
+              }
+            }
+            bytes[length++] = input[i];
+          }
+          return { mimeType, data: bytes.slice(0, length).buffer };
+        };
+
+        const onLinkClick = (event) => {
+          // Not instanceof Element: an artifact's own top-level class Element shadows the global.
+          if (typeof event.target?.closest !== "function") return;
+    
+          const linkEl = event.target.closest("a, area[href]");
+          const href = linkEl && resolvedHref(linkEl);
+          if (!href) return;
+
+          const fragment = sameDocumentFragment(linkEl);
+          if (fragment !== null) {
+            const handledByArtifact = event.defaultPrevented;
+            event.preventDefault();
+            if (handledByArtifact || fragment === "") return;
+            // Not for a script's click while the person is in the chat: the page may take the keyboard when its address changes.
+            if (false && (event.isTrusted || document.hasFocus())) moveAddress(fragment);
+            if (scrollToFragment(fragment, linkEl)) return;
+            // A fragment that names nothing in the artifact may name something in the host,
+            // such as a project thread. The artifact's own listeners still see the click.
+            realParent.postMessage({ type: 'openExternal', href }, '*');
+            return;
+          }
+          const filename = linkEl.getAttribute("download") ?? "";
+    
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          followLink(href, filename);
+        };
+
+        const followLink = (href, filename) => {
+          if (href.startsWith("blob-request:")) {
+            const blob = getBlobFromURL(href);
+            if (!blob) return;
+            void blob.arrayBuffer().then((data) => {
+              realParent.postMessage({
+                type: "downloadFile",
+                filename,
+                data,
+                mimeType: blob.type || "application/octet-stream",
+              }, downloadTarget);
+            });
+          } else if (href.startsWith("data:")) {
+            const file = dataUrlFile(href);
+            if (!file) return;
+            realParent.postMessage({
+              type: "downloadFile",
+              filename,
+              data: file.data,
+              mimeType: file.mimeType,
+            }, downloadTarget);
+          } else {
+            let linkUrl;
+            try {
+              linkUrl = new URL(href);
+            } catch (error) {
+              return;
+            }
+    
+            if (linkUrl.hostname === window.location.hostname) return;
+      
+            realParent.postMessage({
+              type: 'openExternal',
+              href,
+            }, '*');
+          }
+        };
+        window.addEventListener('click', onLinkClick);
+
+        // HACK: a click on an <a download> that is not in the document, or a dispatched click that does not bubble, never reaches the window
+        // listener, so the link gets a listener of its own while its click() or dispatchEvent() runs, after the artifact's. Change with app/page.tsx.
+        const RealAnchor = window.HTMLAnchorElement;
+        const RealMouseEvent = window.MouseEvent;
+        const anchorProto = RealAnchor?.prototype;
+        const superProto = anchorProto && Object.getPrototypeOf(anchorProto);
+        if (typeof RealAnchor === 'function' && typeof RealMouseEvent === 'function' && typeof superProto?.click === 'function' && typeof superProto?.dispatchEvent === 'function') {
+          const onMissedClick = (event) => {
+            if (!event.defaultPrevented) onLinkClick(event);
+          };
+          // Links whose click() or dispatchEvent() is running, so a call made during it leaves the outer call's listener in place.
+          const listening = new WeakSet();
+          const callHearingMissed = (anchor, bubbles, call) => {
+            if (!(anchor instanceof RealAnchor) || !anchor.hasAttribute('download') || (anchor.isConnected && bubbles) || listening.has(anchor)) {
+              return call();
+            }
+            listening.add(anchor);
+            anchor.addEventListener('click', onMissedClick);
+            try {
+              return call();
+            } finally {
+              listening.delete(anchor);
+              anchor.removeEventListener('click', onMissedClick);
+            }
+          };
+          anchorProto.click = function () {
+            return callHearingMissed(this, true, () => superProto.click.call(this));
+          };
+          anchorProto.dispatchEvent = function (event) {
+            const call = () => superProto.dispatchEvent.call(this, event);
+            return event instanceof RealMouseEvent && event.type === 'click' ? callHearingMissed(this, event.bubbles, call) : call();
+          };
+        }
+
+        const originalOpen = window.open;
+        window.open = function (url) {
+          realParent.postMessage({
+            type: "openExternal",
+            href: url,
+          }, "*");
+        };
+
+        window.addEventListener('error', (event) => {
+          realParent.postMessage({ type: 'console', message: 'Uncaught Error: ' + event.message }, '*');
+        });
+        const { failedLoadText, forwardConsole } = (() => {
+          function failedLoadText(r){try{const t=r;if(t.isTrusted!==!0||t.type!=="error")return;const e=t.target,i=e.complete===!1||e.naturalWidth>0||e.error===null;if(e.nodeType!==1||i)return;const n=e.currentSrc!==e.src&&e.currentSrc||e.getAttribute("src")||e.getAttribute("href");return n?`Couldn\u2019t load ${n.length>200?n.slice(0,100)+"\u2026"+n.slice(-100):n}`:void 0}catch{return}}function forwardConsole(r,t){const e=String,i=o=>{try{return failedLoadText(o)??e(o??"")}catch{return"[object Object]"}},n=[["log",""],["error","Error: "],["warn","Warning: "]];for(const[o,s]of n){const u=r[o];r[o]=(...c)=>{u.apply(r,c),t(s+c.map(i).join(" "))}}}
+          return { failedLoadText, forwardConsole };
+        })();
+        // Only for a page that still shows nothing a second later: one that draws usually works on after a refused sound or a failed side call.
+        // A frame hidden behind the code view has no height, so a full-window canvas there would read as empty.
+        window.addEventListener('unhandledrejection', (event) => {
+          // Read now: within the second, the page can point the same element at another file.
+          const failedLoad = failedLoadText(event.reason);
+          setTimeout(() => {
+            if (event.defaultPrevented || document.readyState === 'loading' || !window.innerHeight) return;
+            for (const el of document.querySelectorAll('body *')) {
+              if (el.getBoundingClientRect().height > 0) return;
+            }
+            if (document.body?.innerText.trim()) return;
+            realParent.postMessage({ type: 'console', message: 'Uncaught Error: ' + (event.reason?.message || failedLoad || event.reason) }, '*');
+          }, 1000);
+        });
+
+        try {
+          (() => {
+            const l=URL;function guardAgainstLeaving(t,d,g){const{navigation:n}=t;if(t===t.top||!(n instanceof t.EventTarget&&"currentEntry"in n))return()=>{};const{document:i,navigator:s}=t,o="userAgentData"in s,v=o?/^(about|blob):/:/^(?!https?:|data:)/,c=a=>{const{canIntercept:f,destination:u,downloadRequest:h}=a;if(a.defaultPrevented||!a.cancelable||f||h!==null||v.test(u.url)||(a.preventDefault(),!i.hasFocus()||!o&&i.activeElement?.matches(":read-write")))return;const e=new l(u.url),r=new l(i.baseURI);e.origin!==r.origin?s.userActivation?.isActive!==!1&&d(e.href):o&&e.hash&&e.pathname+e.search===r.pathname+r.search&&g?.(e.hash.slice(1))};return n.addEventListener("navigate",c),()=>n.removeEventListener("navigate",c)}
+            guardAgainstLeaving(window, (href) => followLink(href, ""), (fragment) => {
+              if (false) moveAddress(fragment);
+              scrollToFragment(fragment, document.activeElement ?? document.documentElement);
+            });
+          })();
+        } catch (e) {}
+
+        try {
+          if (false) (() => {
+            const U=/^(text|search|url|tel|email|password|number|date|month|week|time|datetime-local)$/;function sendSubmitEvents(o){const{document:d,SubmitEvent:w}=o,{apply:x,get:m,getPrototypeOf:A}=Reflect,{stringify:K}=JSON,{max:D}=Math,I=String,r=o.HTMLFormElement.prototype,C=o.Document.prototype,L=m(r,"requestSubmit");let M=!L;const u=d.createElement("form");if(u.addEventListener("submit",t=>{M=!0,t.preventDefault(),t.stopPropagation()}),d.documentElement.append(u),u.requestSubmit?.(),u.remove(),M)return;const v=o.setTimeout.bind(o),R=o.clearTimeout.bind(o),c=(t,e)=>m(r,e,t),p=new WeakSet,k=t=>/^(submit|image)$/.test(t.type),E=(t,e)=>{if(p.has(t)||!c(t,"isConnected"))return;const n=C.hasFocus.call(d)?"reportValidity":"checkValidity";p.add(t);const s=(c(t,"noValidate")||e?.formNoValidate||r[n].call(t))&&r.dispatchEvent.call(t,new w("submit",{bubbles:!0,cancelable:!0,submitter:e}));p.delete(t),s&&(e?.formMethod||c(t,"method"))==="dialog"&&r.closest.call(t,"dialog")?.close(e?.getAttribute("value")??void 0)},f=t=>t.composedPath().find(e=>e.tagName==="BUTTON"||e.tagName==="INPUT");let T=0,H=0;const S=t=>{T+=t.filter(({target:e,attributeName:n,oldValue:s})=>!n||r.getAttribute.call(e,n)!==s).length},b=new o.MutationObserver(S),g=t=>{S(b.takeRecords());const e=[...c(t,"elements")];return K([T,e.map(n=>[n.checked,I(n.value)])])},N=(t,e)=>{for(const n of[d,t.getRootNode()])b.observe(n,{subtree:!0,childList:!0,attributeOldValue:!0,characterData:!0});return R(H),H=v(()=>b.disconnect(),1e3),g(e)},h=()=>{T++};let y;const O=t=>{const e=f(t);y=t.type==="keydown"&&t.key==="Enter"&&e?.form?N(e,e.form):void 0},F=new WeakMap,V=t=>{const e=f(t);if(e?.form){const n=N(e,e.form);F.set(e,t.isTrusted&&!t.detail&&y||n)}},P=new WeakSet,B=o.EventTarget.prototype,_=Object.freeze({__proto__:null,apply(t,e,n){x(t,e,n),e&&n[0]==="click"&&P.add(e)}});B.addEventListener=new Proxy(m(B,"addEventListener"),_);const q=(t,e)=>{const n=t.composedPath(),s=D(n.indexOf(e.form),n.indexOf(e)+1),l=e.hasAttribute("type");return n.slice(0,s).some(i=>i.onclick||!l&&P.has(i))},W=Object.entries({click:V,copy:h,DOMActivate:t=>{const e=f(t);t.isTrusted&&e?.form&&k(e)&&!e.matches(":disabled")&&!q(t,e)&&g(e.form)===F.get(e)&&E(e.form,e)},keydown:O,keypress:t=>{const e=t.composedPath()[0],{form:n}=e,s=a=>a.tagName==="INPUT"&&U.test(a.type);if(!t.isTrusted||t.key!=="Enter"||!n||!s(e))return;const l=e.getRootNode(),i=[...c(n,"elements"),...A(l).querySelectorAll.call(l,"input[type=image]")].filter(a=>a.form===n);if(i.filter(s).length===1&&!i.some(k)){const a=y;v(()=>{!t.defaultPrevented&&g(n)===a&&E(n,null)})}},keyup:O,focusin:h,submit:h});for(const[t,e]of W)o.addEventListener(t,e,!0);r.requestSubmit=function(t){L.call(this,t),E(this,t??null)}}
+            sendSubmitEvents(window);
+          })();
+        } catch (e) {}
+
+        try {
+          (() => {
+            const m=1e3,b=Reflect.apply;function lacksWebgl(e,l=Object.getOwnPropertyDescriptor(e.HTMLCanvasElement.prototype,"getContext")?.value){if(typeof e.WebGLRenderingContext!="function")return!0;if(typeof l!="function")return!1;const u=e.document.createElement("canvas"),o=b(l,u,["webgl"])??b(l,u,["experimental-webgl"]);return o instanceof e.WebGLRenderingContext&&o.getExtension("WEBGL_lose_context")?.loseContext(),o===null}function watchWebgl(e,l){const u=e.setTimeout.bind(e),o=e.HTMLCanvasElement.prototype,i=Object.getOwnPropertyDescriptor(o,"getContext"),f=i?.value;if(!i||typeof f!="function")return()=>{};let s=!1,d=!1,p=!1,c=null;const g=new WeakSet,h=new WeakSet,C=t=>{const{width:n,height:r}=t.getBoundingClientRect();return t.isConnected&&t.ownerDocument===e.document&&n>0&&r>0},a=()=>{d||(d=p)},L=(t,n,r)=>{if(n!=="webgl"&&n!=="webgl2"&&n!=="experimental-webgl"){r&&h.add(t);return}if(r){c=!0;return}s||g.has(t)||(c??(c=!lacksWebgl(e,f)),!c&&(g.add(t),e.addEventListener("error",a),e.addEventListener("unhandledrejection",a),p=!0,u(()=>{p=!1},0),u(()=>{!s&&!h.has(t)&&(d||C(t))&&(s=!0,l())},1e3)))};return Object.defineProperty(o,"getContext",{...i,value:function(...n){const r=b(f,this,n);try{L(this,n[0],r!==null)}catch{}return r}}),()=>{s=!0,e.removeEventListener("error",a),e.removeEventListener("unhandledrejection",a),Object.defineProperty(o,"getContext",i)}}
+            watchWebgl(window, () => realParent.postMessage({ type: 'webglUnavailable' }, '*'));
+          })();
+        } catch (e) {}
+
+        try {
+          (() => {
+            const H=Reflect.apply,x=/^(pointer|mouse)(down|up)$|^touch(start|end)$|^click$/,R=500;function gateFocus(t,M){const o=t.document,a=o.hasFocus.bind(o),m=t.setTimeout.bind(t),g=t.queueMicrotask.bind(t),y=t.performance.now.bind(t.performance),L=t.Element;let l=null,i={},E=null,f=!1,d=!1,p=0;const r=(e,n)=>{const s=e,b=s[n];return s[n]=function(...v){const k=t.event;if(a()||y()<p||k?.isTrusted&&x.test(k.type)){H(b,this,v);return}E=o.activeElement,this instanceof L?(this===l||!f)&&(i={...this===l&&i,[n]:v},l=this,f=!0,g(()=>f=!1)):l??(l=o.body),d||(d=!0,M())},()=>{s[n]=b}},S=[r(t,"focus"),r(t.HTMLElement.prototype,"focus"),r(t.SVGElement.prototype,"focus"),r(t.HTMLInputElement.prototype,"select"),r(t.HTMLTextAreaElement.prototype,"select")];let u=null;const T=()=>{const e=u;if(u=null,!a())return;const n=l,s=i;l=null,i={},(o.activeElement===o.body||e===null&&o.activeElement===E)&&o.getSelection()?.isCollapsed!==!1&&(e===null||e==="mouse")&&(n?.localName==="iframe"&&n.blur(),n?.focus({...s.focus?.[0],...e!==null&&{preventScroll:!0}}),s.select&&n?.select())},h=new AbortController,c=(e,n,s=!1)=>t.addEventListener(e,n,{capture:s,signal:h.signal});c("pointerdown",e=>u=e.pointerType,!0),c("pointercancel",()=>u=null,!0),c("blur",()=>{u=null,p=0});for(const e of["pointerdown","contextmenu"])c(e,n=>{n.isTrusted&&(n.button>0||e==="contextmenu")&&(p=y()+R)},!0);return c("click",e=>{e.isTrusted&&u!==null&&!a()&&t.focus(),m(T,0)},!0),c("focus",()=>{d=!1,m(()=>u??T(),0)},!0),()=>{h.abort(),l=null,S.forEach(e=>e())}}
+            gateFocus(window, () => realParent.postMessage({ type: 'focusRefused' }, '*'));
+          })();
+        } catch (e) {}
+
+        // Last, so that if this throws, everything above is already set up.
+        forwardConsole(window.console, (line) => realParent.postMessage({ type: 'console', message: line }, '*'));
+      })();
+    </script>
+  <style id="claude-scrollbar">@layer claude-scrollbar{*{scrollbar-width:thin}html{scrollbar-color:rgb(128 128 128 / 50%) transparent}}</style><script>
+(function(){"use strict";if(window.__coworkHtmlReviewGuest)return;window.__coworkHtmlReviewGuest=true;var READY_TYPE="__cowork_html_review_ready__";var SEL_CLASS="__cwhr-sel";var CONTEXT_LEN=32;var EXACT_CAP=1000;var port=null;var mode=false;var chordLive=false;var pins=[];var quotes=[];var quoteRanges=Object.create(null);var hoverEl=null;var selected=null;var hasTextSel=false;var rafPending=false;var _MessageChannel=window.MessageChannel;var _topPost=window.top.postMessage.bind(window.top);function visibleText(el){var t=typeof el.innerText==="string"?el.innerText:(el.textContent||"");return t.replace(/\s+/g," ").trim();}var BUBBLE_CURSOR= "url(\"data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'24'%20height%3D'24'%20viewBox%3D'0%200%2024%2024'%3E%3Cpath%20d%3D'M12%20.5h0A11.5%2011.5%200%200%201%2023.5%2012v0A11.5%2011.5%200%200%201%2012%2023.5H2.5a2%202%200%200%201-2-2V12A11.5%2011.5%200%200%201%2012%20.5Z'%20fill%3D'%23fff'%20stroke%3D'rgba(0%2C0%2C0%2C0.22)'%20stroke-width%3D'1'%2F%3E%3C%2Fsvg%3E\") 1 23, url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACjklEQVR4AbRWS2gaURR9TGpiFTUEWpKQkA+EruqizWcRSBRT/G8KKpXiyo0ra1fVNiDFLmypFUo3iht/iO4Uay1FGwtFECl1p6KWLly4CGqrSMTY+wRFQ7WhGYd7Zu697845b+7M8B6BJh+UxcXFG3a7XeTxeHQAC+C12+1+ZLPZhHgMbp8FjLWxAkaj8U48Hg8lEomfIpEoLBaLLTKZTAd4LJFI3kD8HsZ+xGKxoMFgYI9T+JvAtUAg8FylUn3hcDj8ra0t6vLyMmKxWIhCofSAfZyDMRqXy+Wr1eqvPp/vKYjMAEZsRMDpdN6MRCKf+Xz+8cbGBm2kckIAtXShUGgKh8Mnfr9/Ybh0IKDT6a4vLS19EggE+wwGY7jmUj6TyUTQyv35+fmP0MbBexkISKVS+97e3u1LsU0oAo67Go3G1i/pCZjN5t3Nzc0H/zPzPlH/ip8EWvbQYrHs4hwWmN3e3n62traGfZy7MtbX12fYbPYTIKIQOzs7C6urq/cgINVWVlaO4EtjEXq9nken06mksgMZtJthtVp5xNzcHBsEIEWu0Wg0RKVS2USz2WTigFx6hPCkMTfRarXgB6WQzd/j63Q6bdK+nB7j0KnRaCCCIMpTE4D2oEql8m1qAvV6/VSr1U5PIJvN+qFjv6fyBIVC4ZfD4XgJAmekC9RqNZROp1+FQqESCCDSBWCVO1EoFC8wOQZpAnjm0Wj0O/xX94H4HNAzotvtNnreFU6lUgllMplAMpnclcvlp8NURC6Xi8BLGc5N9NvtNqpWq6hcLqN8Pn8OLUkAMe/g4EAOG4WzizcTJpPpA6zFIpfL9Ra2I45/IRgM2lKp1LtisXjs9XpvHR4eHimVythF4n78BwAA//8r8OPFAAAABklEQVQDAPCY8Oae0TJxAAAAAElFTkSuQmCC\") 1 23, default";function injectStyle(){var style=document.createElement("style");var ANY=":not(#__cwhr_)";var MODE="html[data-cwhr-mode]";var COMPOSING=MODE+"[data-cwhr-composing]";style.textContent="."+SEL_CLASS+"{outline:1px solid hsl(40 70% 40%) !important;outline-offset:0;}"+MODE+ANY+","+MODE+" "+ANY+"{cursor:"+BUBBLE_CURSOR+" !important;}"+COMPOSING+ANY+","+COMPOSING+" "+ANY+"{cursor:default !important;}";(document.head||document.documentElement).appendChild(style);}function isUnique(sel){try{return document.querySelectorAll(sel).length===1;}catch(e){return false;}}function hasInvisibles(s){for(var i=0;i<s.length;i++){var c=s.codePointAt(i);if(c>0xffff)i++;if(c<=0x1f||c===0x061c||c===0x070f||c===0xad||(c>=0x7f&&c<=0x9f)||c===0x115f||c===0x1160||c===0x180e||(c>=0x200b&&c<=0x200f)||(c>=0x202a&&c<=0x202e)||(c>=0x2060&&c<=0x2064)||(c>=0x2066&&c<=0x2069)||c===0x3164||c===0xfeff||(c>=0xfff9&&c<=0xfffb)||c===0xffa0||(c>=0xe0000&&c<=0xe007f)){return true;}}return false;}function escapeAttr(v){return String(v).replace(/\\/g,"\\\\").replace(/"/g,'\\"');}function selectorFor(el){if(el.id&&!hasInvisibles(el.id)&&isUnique("#"+CSS.escape(el.id))){return"#"+CSS.escape(el.id);}for(var i=0;i<el.attributes.length;i++){var attr=el.attributes[i];if(attr.name.indexOf("data-")===0&&attr.value&&!hasInvisibles(attr.value)){var dataSel="["+attr.name+'="'+escapeAttr(attr.value)+'"]';if(isUnique(dataSel))return dataSel;}}var parts=[];var cur=el;while(cur&&cur!==document.body&&cur.nodeType===1&&parts.length<10){var sel=cur.tagName.toLowerCase();var parent=cur.parentElement;if(parent){var sameTag=[];for(var c=0;c<parent.children.length;c++){if(parent.children[c].tagName===cur.tagName)sameTag.push(parent.children[c]);}if(sameTag.length>1){sel+=":nth-of-type("+(sameTag.indexOf(cur)+1)+")";}}parts.unshift(sel);if(parent&&parent.id&&!hasInvisibles(parent.id)&&isUnique("#"+CSS.escape(parent.id))){parts.unshift("#"+CSS.escape(parent.id));return parts.join(" > ");}cur=parent;}if(cur===document.body){parts.unshift("body");return parts.join(" > ");}return":not(*)";}function descriptorFor(el){var tag="<"+el.tagName.toLowerCase()+">";var idPart=el.id?" #"+el.id:"";var text=visibleText(el).slice(0,60);var textPart=text?' "'+text+'"':"";var section=el.parentElement;while(section&&(!section.id||section.id.indexOf("artifacts-component-root")===0)){section=section.parentElement;}var sectionPart=section&&section.id?" in #"+section.id:"";return(tag+idPart+textPart+sectionPart).slice(0,400);}function textOffset(node,offset){var body=document.body;if(!body)return-1;try{var pre=document.createRange();pre.selectNodeContents(body);pre.setEnd(node,offset);return pre.toString().length;}catch(e){return-1;}}function rangeForOffsets(start,end){var body=document.body;if(!body)return null;var walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);var acc=0;var range=document.createRange();var haveStart=false;var t;while((t=walker.nextNode())){var next=acc+t.length;if(!haveStart&&start<next){range.setStart(t,start-acc);haveStart=true;}if(haveStart&&end<=next){range.setEnd(t,end-acc);return range;}acc=next;}return null;}function locateQuote(text,q){var ex=q.exact;if(!ex)return null;var hint=q.startOffset>=0?q.startOffset:0;if(text.slice(hint,hint+ex.length)===ex){return{start:hint,end:hint+ex.length};}var best=-1;var bestScore=-1;var bestDist=Infinity;var scanned=0;for(var idx=text.indexOf(ex);idx!==-1&&++scanned<=1000;idx=text.indexOf(ex,idx+1)){var before=text.slice(Math.max(0,idx-CONTEXT_LEN),idx);var after=text.slice(idx+ex.length,idx+ex.length+CONTEXT_LEN);var sc=0;for(var i=1;i<=q.prefix.length&&i<=before.length;i++){if(q.prefix[q.prefix.length-i]!==before[before.length-i])break;sc++;}for(var j=0;j<q.suffix.length&&j<after.length;j++){if(q.suffix[j]!==after[j])break;sc++;}var dist=Math.abs(idx-hint);if(sc>bestScore||(sc===bestScore&&dist<bestDist)){best=idx;bestScore=sc;bestDist=dist;}}return best===-1?null:{start:best,end:best+ex.length};}function collectLineRects(range,cap){var out=[];var rects=range.getClientRects();for(var i=0;i<rects.length&&out.length<cap;i++){var r=rects[i];if(r.width>0&&r.height>0){out.push({x:r.left,y:r.top,w:r.width,h:r.height});}}return out;}function reportTextSel(full){if(!port)return;var sel=window.getSelection();var r=sel&&!sel.isCollapsed&&sel.rangeCount>0?sel.getRangeAt(0):null;if(!r||!document.body||!document.body.contains(r.commonAncestorContainer)){if(hasTextSel){hasTextSel=false;port.postMessage({type:"textClear"});}return;}hasTextSel=true;var br=r.getBoundingClientRect();var msg={type:"textCapture",rect:{x:br.left,y:br.top,w:br.width,h:br.height},lineRects:collectLineRects(r,80),};if(full){var live=document.body.textContent||"";var so=textOffset(r.startContainer,r.startOffset);var eo=textOffset(r.endContainer,r.endOffset);if(so<0||eo<0||eo<=so){hasTextSel=false;port.postMessage({type:"textClear"});return;}var capped=Math.min(eo,so+EXACT_CAP);if(capped<eo){var hc=live.charCodeAt(capped-1);if(hc>=0xd800&&hc<=0xdbff)capped--;}if(capped<=so){port.postMessage(msg);return;}var pStart=Math.max(0,so-CONTEXT_LEN);var pc=live.charCodeAt(pStart);if(pc>=0xdc00&&pc<=0xdfff)pStart++;var sEnd=Math.min(live.length,capped+CONTEXT_LEN);if(sEnd<live.length){var sc=live.charCodeAt(sEnd-1);if(sc>=0xd800&&sc<=0xdbff)sEnd--;}msg.exact=live.slice(so,capped);msg.prefix=live.slice(pStart,so);msg.suffix=live.slice(capped,sEnd);msg.startOffset=so;msg.endOffset=capped;}port.postMessage(msg);}function clearSelection(){if(selected){selected.classList.remove(SEL_CLASS);selected=null;}}var cursorPending=false;var cursorX=-1;var cursorY=-1;function flushCursor(){cursorPending=false;if(!port)return;var hover=null;if(hoverEl&&hoverEl.nodeType===1&&hoverEl!==document.body&&hoverEl!==document.documentElement){var r=hoverEl.getBoundingClientRect();if(r.width>0||r.height>0){hover={x:r.left,y:r.top,w:r.width,h:r.height};}}port.postMessage({type:"cursor",x:cursorX,y:cursorY,hover:hover});}function scheduleCursor(){if(!cursorPending){cursorPending=true;requestAnimationFrame(flushCursor);}}function onMouseMove(ev){if(!mode||!port)return;var de=document.documentElement;if(ev.clientX>=de.clientWidth||ev.clientY>=de.clientHeight){cursorX=-1;cursorY=-1;hoverEl=null;scheduleCursor();return;}cursorX=ev.clientX;cursorY=ev.clientY;hoverEl=ev.target;scheduleCursor();}function onMouseLeave(){if(!mode||!port)return;cursorX=-1;cursorY=-1;hoverEl=null;scheduleCursor();}function onClick(ev){if(!port)return;if(!mode){var s=window.getSelection();if(!s||s.isCollapsed)port.postMessage({type:"clickAway"});return;}ev.preventDefault();ev.stopImmediatePropagation();var el=ev.target;if(!el||el.nodeType!==1||el===document.documentElement)return;if(el===document.body&&el.firstElementChild){}clearSelection();selected=el;el.classList.add(SEL_CLASS);var rect=el.getBoundingClientRect();var pinX=rect.width>0?(ev.clientX-rect.left)/ rect.width:0.5;var pinY=rect.height>0?(ev.clientY-rect.top)/ rect.height:0.5;port.postMessage({type:"capture",selector:selectorFor(el).slice(0,1000),textHint:visibleText(el).slice(0,300),descriptor:descriptorFor(el),pinX:Math.min(1,Math.max(0,pinX)),pinY:Math.min(1,Math.max(0,pinY)),clientX:ev.clientX,clientY:ev.clientY,rectLeft:rect.left,rectTop:rect.top,});}var keyEl=null;var keyAt=-1;function collectBlocks(el,out){for(var c=el.firstElementChild;c&&out.length<2000;c=c.nextElementSibling){var drawn=c.getClientRects().length>0;var own=/^(tr|img|svg|canvas|video|iframe|input|select|textarea|button|pre)$/i.test(c.tagName);for(var n=c.firstChild;n&&!own;n=n.nextSibling)own=n.nodeType===3&&/\S/.test(n.data);if(drawn&&own)out.push(c);var inner=!own||c.querySelector("p,h1,h2,h3,h4,h5,h6,li")?c:null;if(inner&&(drawn||getComputedStyle(c).display==="contents"))collectBlocks(inner,out);}return out;}function step(by){if(!mode||by===null)return onMouseLeave();var blocks=collectBlocks(document.body,[]);var i=blocks.indexOf(keyEl);if(i<0&&keyEl)i=keyAt;if(i<0)i=blocks.findIndex(function(b){return b.getBoundingClientRect().top>=0;});else i+=by;i=Math.max(0,Math.min(blocks.length-1,i));keyEl=hoverEl=blocks[i]||null;keyAt=i;if(!keyEl)return;keyEl.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});cursorX=cursorY=0;scheduleCursor();var tag=keyEl.tagName.toLowerCase();var label=keyEl.getAttribute("aria-label");var drawn=tag==="svg"||tag==="canvas"||keyEl.getAttribute("role")==="img";var text=(drawn&&label)||visibleText(keyEl)||keyEl.getAttribute("alt")||label||"";port.postMessage({type:"block",text:text.slice(0,300),tag:tag,index:i,count:blocks.length});}function pick(){if(!mode||!keyEl||!keyEl.isConnected)return;var r=keyEl.getBoundingClientRect();var nothing=function(){};onClick({target:keyEl,clientX:Math.max(0,r.left)+Math.min(12,r.width/ 2),clientY:Math.max(0,r.top)+Math.min(12,r.height/ 2),preventDefault:nothing,stopImmediatePropagation:nothing,});}function reportRects(){rafPending=false;if(!port)return;if(selected){var sr=selected.getBoundingClientRect();port.postMessage({type:"selRect",left:sr.left,top:sr.top,w:sr.width,h:sr.height,found:(sr.width>0||sr.height>0)&&document.documentElement.contains(selected),});}var rects=[];for(var i=0;i<pins.length;i++){var p=pins[i];var el=null;try{el=document.querySelector(p.selector);}catch(e){el=null;}if(!el){rects.push({id:p.id,x:0,y:0,found:false});continue;}var r=el.getBoundingClientRect();if(r.width===0&&r.height===0){rects.push({id:p.id,x:0,y:0,found:false});continue;}rects.push({id:p.id,x:r.left+p.pinX*r.width,y:r.top+p.pinY*r.height,found:true,});}var quoteRects=[];if(quotes.length>0){var live=null;for(var qi=0;qi<quotes.length;qi++){var q=quotes[qi];var qr=quoteRanges[q.id];if(qr===undefined){if(live===null){live=(document.body&&document.body.textContent)||"";}var loc=locateQuote(live,q);qr=(loc&&rangeForOffsets(loc.start,loc.end))||null;quoteRanges[q.id]=qr;}var qlr=qr?collectLineRects(qr,80):[];quoteRects.push(qlr.length>0?{id:q.id,found:true,lineRects:qlr}:{id:q.id,found:false,lineRects:[]});}}sentScrollY=window.scrollY||0;port.postMessage({type:"rects",rects:rects,quoteRects:quoteRects,scrollY:sentScrollY,});}function scheduleRects(){if(rafPending)return;rafPending=true;var done=false;function run(){if(done)return;done=true;reportRects();}requestAnimationFrame(run);setTimeout(run,150);}var sentScrollY=0;function scheduleAnchoredRects(){if(selected||pins.length>0||quotes.length>0)scheduleRects();}function setMode(on){mode=!!on;document.documentElement.toggleAttribute("data-cwhr-mode",mode);if(!mode){hoverEl=keyEl=null;clearSelection();}}function setComposing(open){document.documentElement.toggleAttribute("data-cwhr-composing",!!open);}function onPortMessage(ev){var data=ev.data;if(!data)return;if(data.type==="mode")setMode(data.on);else if(data.type==="composing")setComposing(data.open);else if(data.type==="chordLive")chordLive=!!data.on;else if(data.type==="step")step(data.by);else if(data.type==="pick")pick();else if(data.type==="pins"){pins=Array.isArray(data.pins)?data.pins:[];scheduleRects();}else if(data.type==="quotes"){quotes=Array.isArray(data.quotes)?data.quotes:[];quoteRanges=Object.create(null);scheduleRects();}else if(data.type==="clearSelection"){clearSelection();}else if(data.type==="clearTextSel"){var ts=window.getSelection();if(ts)ts.removeAllRanges();hasTextSel=false;}else if(data.type==="restoreScroll"){var ry=Number(data.y);if(isFinite(ry)&&ry>0){window.scrollTo(0,ry);window.addEventListener("load",function(){window.scrollTo(0,ry);});}}}function start(){injectStyle();var channel=new _MessageChannel();port=channel.port1;port.onmessage=onPortMessage;_topPost({type:READY_TYPE,token:"9d8b6fee-6a2f-406f-bc49-7f2b5cf993c1"},"*",[channel.port2]);document.addEventListener("mousemove",onMouseMove,true);document.documentElement.addEventListener("mouseleave",onMouseLeave);document.addEventListener("click",onClick,true);function onSelCommit(){reportTextSel(true);}document.addEventListener("mouseup",onSelCommit,true);document.addEventListener("keyup",onSelCommit,true);document.addEventListener("selectionchange",function(){var s=window.getSelection();if(hasTextSel&&(!s||s.isCollapsed))reportTextSel(false);});document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&port)port.postMessage({type:"dismiss"});if(chordLive&&port&&ev.altKey){var t=ev.composedPath?ev.composedPath()[0]:ev.target;var editable=!!t&&(t.isContentEditable===true||t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT");if(!editable&&ev.code==="KeyC"&&!ev.metaKey&&!ev.ctrlKey&&!ev.shiftKey)ev.preventDefault();if(!ev.repeat){port.postMessage({type:"chord",key:ev.key,code:ev.code,meta:ev.metaKey,ctrl:ev.ctrlKey,shift:ev.shiftKey,composing:ev.isComposing===true,editable:editable,});}}},true);var textSelPending=false;function scheduleTextSel(){if(textSelPending)return;textSelPending=true;requestAnimationFrame(function(){textSelPending=false;reportTextSel(false);});}function onLayoutChange(){scheduleRects();if(mode&&hoverEl)scheduleCursor();if(hasTextSel)scheduleTextSel();}window.addEventListener("scroll",onLayoutChange,true);window.addEventListener("resize",onLayoutChange);var observer=new MutationObserver(function(){quoteRanges=Object.create(null);scheduleAnchoredRects();if(hasTextSel)scheduleTextSel();});function observe(){if(document.body)observer.observe(document.body,{childList:true,subtree:true});}if(document.body)observe();else document.addEventListener("DOMContentLoaded",observe);setInterval(function(){if((window.scrollY||0)!==sentScrollY)scheduleRects();else scheduleAnchoredRects();},2000);}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",start);}else{start();}})();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vespera Split Board</title>
+<!-- Version 1.4 | 2026-12-03 | Prepared by Coalition Plans | Change: Districts 1 to 95 side panel (search by number, name, bonus or family; filter by family, bonus type, monuments, sieges and damage; sort by number, bonus or stipend; tap a row to plan it; copy a district for Discord) and a Pop out window that stays on top of the game; Families tab explains adding, removing, renaming and editing stats for tier moves. Version 1.3 change: all 95 districts re-read in game 12/03: holders, every district bonus, stipend every 2 hours, gold bars, defense bonus, garrison, strength, monuments and active sieges; families updated (Underworld, Midnight Division, Don Father Corleone, DAWN, M0BTIES, JUVIES in; GOdFather, Dusk, MafiaParasites, YoLoSquaD, CATMILK ROAR out, they hold nothing); tiles and the district sheet show stipend, defense and garrison. Version 1.2 change: player account names taken out of ownership, decision and sender lines so no one player reads as the decision maker; decisions go to the council or the family named, staff work to the Plans cell (asked 12/02). Version 1.1 change: holders from the 11/30 Vespera map (14 families; names of 75 Theater Lane and 78 Far East Cottages read); perks: every district carries a bonus type and percent, only the two strongest of each type count for a family (in-game All Bonuses note), new Perks tab (who gets how much of each perk, weights, paste bonuses), Perks column on the fair share table, and Suggest a fair plan now also trades districts so each perk type is spread evenly. Version 1.0 change: first version, 11/29 map, editable families, fair share, moves, share code, Save a copy, Discord post. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap">
+<style>
+:root{
+  --bg:#0e1215;--panel:#151b20;--panel2:#1b232a;--line:#27323c;--fg:#e7ecef;--muted:#8996a2;
+  --ok:#2ec4a0;--ok-dim:#123a31;--bad:#ef5257;--bad-dim:#3d1719;--amber:#f2b33d;--amber-dim:#3a2c10;
+  --f-display:"Saira Condensed","Arial Narrow",Arial,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#eef1f3;--panel:#fff;--panel2:#f5f7f9;--line:#d3dae0;--fg:#10171d;--muted:#56636e;
+  --ok:#0b8466;--ok-dim:#d8f1ea;--bad:#c4282e;--bad-dim:#fbe1e2;--amber:#9a6500;--amber-dim:#fbefd4;color-scheme:light}}
+:root[data-theme="light"]{--bg:#eef1f3;--panel:#fff;--panel2:#f5f7f9;--line:#d3dae0;--fg:#10171d;--muted:#56636e;
+  --ok:#0b8466;--ok-dim:#d8f1ea;--bad:#c4282e;--bad-dim:#fbe1e2;--amber:#9a6500;--amber-dim:#fbefd4;color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--f-body)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:1500px;margin:0 auto;padding:14px 16px 60px}
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px;margin-bottom:10px}
+h1{font:700 30px/1 var(--f-display);letter-spacing:.5px;margin:0;text-transform:uppercase}
+h1 small{font:500 14px var(--f-mono);color:var(--muted);margin-left:8px;letter-spacing:0;text-transform:none}
+.sub{color:var(--muted);font-size:12.5px}
+.tools{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 12px;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.pri{background:var(--ok);border-color:var(--ok);color:#04130e;font-weight:600}
+.btn.warn{border-color:var(--bad);color:var(--bad)}
+.btn.sm{padding:4px 9px;font-size:12.5px}
+.btn:disabled{opacity:.4;cursor:default}
+.note{background:var(--amber-dim);border:1px solid var(--amber);color:var(--fg);border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.note input{flex:1;min-width:240px;background:transparent;border:none;border-bottom:1px dashed var(--muted);padding:2px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.ph h2{font:700 18px var(--f-display);text-transform:uppercase;letter-spacing:.6px;margin:0}
+.ph .sp{margin-left:auto}
+.kpis{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted)}
+.kpis b{color:var(--fg);font-family:var(--f-mono);font-weight:700}
+/* fairness table */
+.fair{width:100%;border-collapse:collapse}
+.fair th{font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+.fair td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.fair tr:last-child td{border-bottom:none}
+.num{font-family:var(--f-mono);text-align:right;white-space:nowrap}
+.fname{display:flex;align-items:center;gap:8px;font-weight:600;white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:3px;flex:none;border:1px solid rgba(0,0,0,.25)}
+.barcell{width:34%;min-width:140px}
+.bar{position:relative;height:12px;background:var(--panel2);border-radius:6px;overflow:visible}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;opacity:.9}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--fg);border-radius:1px}
+.chip{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 7px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;margin:1px 2px 1px 0}
+.chip.ok{background:var(--ok-dim);border-color:var(--ok);color:var(--ok)}
+.chip.bad{background:var(--bad-dim);border-color:var(--bad);color:var(--bad)}
+.chip.am{background:var(--amber-dim);border-color:var(--amber);color:var(--amber)}
+.delta.up{color:var(--ok)}.delta.dn{color:var(--bad)}
+/* tabs */
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:4px 0 12px;position:sticky;top:0;background:var(--bg);z-index:5;padding-top:6px}
+.tabs button{background:none;border:none;border-bottom:3px solid transparent;padding:8px 12px;font:600 15px var(--f-display);text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+.tabs button.on{color:var(--fg);border-bottom-color:var(--ok)}
+.tabs .cnt{font-family:var(--f-mono);font-size:12px;background:var(--panel2);border-radius:999px;padding:1px 6px;margin-left:4px}
+/* family columns */
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:120px}
+.col.drop{outline:2px dashed var(--ok);outline-offset:-2px}
+.col.pick{outline:2px solid var(--amber);outline-offset:-2px;cursor:pointer}
+.colh{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);border-top:4px solid var(--c,#555);border-radius:10px 10px 0 0}
+.colh{flex-wrap:wrap;row-gap:0}.colh .t{font:700 16px/1.15 var(--f-display);text-transform:uppercase;letter-spacing:.4px;flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+.colh .c{font-family:var(--f-mono);font-size:12px;color:var(--muted);white-space:nowrap}
+.colb{padding:8px;display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start;flex:1}
+.colf{padding:4px 10px 8px;font-size:12px;color:var(--muted);min-height:20px}
+.d{display:inline-flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--c,#555);border-radius:6px;padding:3px 7px;font-size:12.5px;cursor:grab;user-select:none;max-width:100%}
+.d .n{font-family:var(--f-mono);font-weight:700;font-size:12px}
+.d .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
+.d.mv{border-style:dashed;border-left-style:solid}
+.d.mv::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--from);flex:none}
+.d.sel{box-shadow:0 0 0 2px var(--amber)}
+.d .ic{font-size:11px;opacity:.85}
+.colnote{font-size:12px;color:var(--muted);margin:2px 0 8px}
+details.others summary{cursor:pointer;color:var(--muted);font-weight:600;margin:12px 0 8px}
+/* grid */
+.gridtools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px}
+.tile{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 7px 6px 10px;cursor:pointer;min-height:62px;overflow:hidden}
+.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--c,#555)}
+.tile .n{font:700 17px var(--f-mono)}
+.tile .nm{font-size:11.5px;line-height:1.2;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile .h{font-size:11px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .ic{position:absolute;right:6px;top:5px;font-size:12px}
+.tile .bt{font-size:11px;font-weight:600;color:var(--amber);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d .ic.bt{font-family:var(--f-mono);font-size:10.5px;color:var(--amber);opacity:1}
+.ptab td.cell{font-family:var(--f-mono);font-size:12.5px;text-align:center;white-space:nowrap;border-radius:4px}
+.ptab td.cell small{display:block;color:var(--muted);font-size:10.5px}
+.ptab input.w{width:54px}
+.plist{display:flex;flex-wrap:wrap;gap:4px}
+.tile.mv{border-style:dashed;border-color:var(--amber)}
+.tile.dim{opacity:.25}
+.tile .fr{position:absolute;right:0;bottom:0;width:0;height:0;border-left:16px solid transparent;border-bottom:16px solid var(--from)}
+/* moves */
+.mvgrp{margin-bottom:12px}
+.mvgrp h3{font:700 15px var(--f-display);text-transform:uppercase;margin:0 0 6px;display:flex;align-items:center;gap:8px}
+.mvrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mvrow .n{font-family:var(--f-mono);font-weight:700;width:30px}
+.mvrow .k{font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:700;padding:1px 6px;border-radius:4px}
+.k.hand{background:var(--ok-dim);color:var(--ok)}.k.take{background:var(--bad-dim);color:var(--bad)}
+/* family editor */
+.ftab{width:100%;border-collapse:collapse;font-size:13px}
+.ftab th{font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:left;padding:5px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ftab td{padding:4px;border-bottom:1px solid var(--line)}
+.ftab input,.ftab select,.setg input,.setg select,textarea,.inp{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 7px;width:100%}
+.ftab input[type=color]{padding:0;width:34px;height:28px;border-radius:6px}
+.ftab input.w{width:64px}.ftab input.nm{min-width:140px}
+.ftab td.miss input{border-color:var(--amber)}
+.scroll{overflow-x:auto}
+.addrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.addrow input{max-width:220px}
+.setg{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.setg label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px;font-weight:600}
+.help p,.help li{color:var(--fg);font-size:13.5px}
+.help h3{font:700 16px var(--f-display);text-transform:uppercase;margin:14px 0 4px}
+/* sheet */
+
+/* districts drawer */
+.dbtn{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:25;writing-mode:vertical-rl;padding:14px 8px;border:1px solid var(--line);border-right:0;border-radius:8px 0 0 8px;background:var(--panel);color:var(--fg);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px;box-shadow:-2px 0 8px rgba(0,0,0,.25);cursor:pointer}
+.dbtn:hover{color:var(--amber)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:40;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;box-shadow:-6px 0 18px rgba(0,0,0,.35)}
+.drawer[hidden]{display:none}
+.dhead{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.dhead .row1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dhead h2{margin:0;font-size:18px;letter-spacing:.06em;text-transform:uppercase}
+.dhead .inp{width:100%;max-width:none}
+.dfilt{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.dfilt button{padding:5px 9px;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--fg);cursor:pointer}
+.dfilt button.on{border-color:var(--amber);color:var(--amber);background:var(--amber-dim)}
+.dfilt select{font-size:12px;padding:5px 6px;max-width:none;flex:1;min-width:120px}
+.dcount{font-size:12px;color:var(--muted);padding:6px 14px 0}
+.dlist{flex:1;overflow-y:auto;padding:4px 8px 16px}
+.drow{display:grid;grid-template-columns:40px 1fr auto;gap:1px 10px;align-items:center;padding:7px 6px;border-bottom:1px solid var(--line);border-left:4px solid var(--c,#555);border-radius:4px;cursor:pointer;margin-top:3px}
+.drow:hover{background:var(--panel2)}
+.dnum{font-family:var(--f-mono,monospace);font-weight:700;font-size:13px;text-align:center;border:1px solid var(--line);border-radius:4px;padding:2px 0;background:var(--panel2);grid-row:span 3}
+.dname{font-weight:700;font-size:14px}
+.dhold{font-size:12px;font-weight:600}
+.dbon{font-size:13px;font-weight:700;color:var(--amber)}
+.dmeta{font-size:11.5px;color:var(--muted);grid-column:2/4}
+.dside{grid-row:span 3;text-align:right;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.dcopy{padding:3px 7px;font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--muted);cursor:pointer}
+.dcopy:hover{color:var(--fg)}
+.dtag{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.dtag.mon{color:var(--amber);border-color:var(--amber)}
+.dtag.sg{color:var(--bad);border-color:var(--bad)}
+.dtag.pl{color:var(--ok);border-color:var(--ok)}
+body.pipbody{margin:0;background:var(--panel);color:var(--fg)}
+body.pipbody .drawer{position:static;width:auto;height:100vh;box-shadow:none;border:0}
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:14px}
+.veil.on{display:flex}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:620px;width:100%;max-height:92vh;overflow:auto;padding:16px}
+.sheet h3{font:700 22px var(--f-display);margin:0 0 2px;text-transform:uppercase}
+.fbtns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.fb{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:7px;padding:6px 10px;font-weight:600;font-size:13px}
+.fb.on{background:var(--c);color:#0b0f12;border-color:var(--c)}
+.lab{font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:700;margin-top:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+textarea{min-height:120px;font-family:var(--f-mono);font-size:12.5px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;font-weight:600;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.empty{color:var(--muted);font-style:italic;padding:6px}
+@media (max-width:720px){.barcell{display:none}.hide-s{display:none}h1{font-size:24px}}
+</style>
+</head>
+<body id="artifacts-component-root-html">
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Vespera Split Board <small id="ver">v1.4</small></h1>
+      <div class="sub">Tier 7 district split for the allies. Tap or drag a district to move it. Everything saves in this browser; use Share code or Save a copy to pass it on.</div>
+    </div>
+    <div class="tools">
+      <button class="btn" id="bUndo" title="Undo the last change">Undo</button>
+      <button class="btn pri" id="bSuggest" title="Move districts toward each family's fair share">Suggest a fair plan</button>
+      <button class="btn" id="bDiscord">Copy Discord post</button>
+      <button class="btn" id="bShare">Share code</button>
+      <button class="btn" id="bSaveCopy" title="Download this board as one file with your split inside">Save a copy</button>
+      <button class="btn" id="bTheme" title="Light or dark">Theme</button>
+    </div>
+  </header>
+  <div class="note"><b>Map as of</b> <input id="asof" style="max-width:120px;flex:none"> <input id="noteTxt" placeholder="Notes for whoever opens this board"></div>
+
+  <section class="panel">
+    <div class="ph"><h2>Fair share</h2><div class="kpis" id="kpis"></div><label class="sub sp" title="On: no family gives up what it holds now; only target and open districts are shared out"><input type="checkbox" id="keepBox"> Families keep what they hold now</label></div>
+    <div class="scroll"><table class="fair" id="fairTbl"></table></div>
+  </section>
+
+  <nav class="tabs" id="tabs">
+    <button data-t="board" class="on">By family</button>
+    <button data-t="grid">All 95</button>
+    <button data-t="perks">Perks</button>
+    <button data-t="moves">Moves <span class="cnt" id="mvCnt">0</span></button>
+    <button data-t="fams">Families</button>
+    <button data-t="set">Settings and help</button>
+  </nav>
+
+  <section id="t-board"></section>
+  <section id="t-grid" hidden=""></section>
+  <section id="t-perks" hidden=""></section>
+  <section id="t-moves" hidden=""></section>
+  <section id="t-fams" hidden=""></section>
+  <section id="t-set" hidden=""></section>
+</div>
+
+<button class="dbtn" id="dBtn" aria-controls="drawer" aria-expanded="false" title="Every district with its bonus">Districts 1 to 95</button>
+<aside class="drawer" id="drawer" hidden="" aria-label="Vespera districts"></aside>
+<div class="veil" id="veil"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script type="application/json" id="seed">{"v":2,"id":"copy-mx85gwci","asof":"2026-12-03","note":"Every district read in game 12/03 (holder, bonus, stipend, defense, garrison, strength, monument). Night Raid, Eternal Problem and Voidwalkers hold nothing; Antares Federation is set to Leave alone until the council says otherwise.","fams":[{"n":"Roses","r":"split","c":"#e8506e","m":58,"l":224,"p":317,"s":1110,"t":"yes","note":"Anchor; leads the open New Ashport border","x":0,"mn":"","mx":""},{"n":"Underworld","r":"split","c":"#5b8cff","m":60,"l":217,"p":324,"s":1082,"t":"yes","note":"Was Underworld I","x":0,"mn":"","mx":""},{"n":"MOB TIES","r":"split","c":"#f2b33d","m":60,"l":181,"p":325,"s":1060,"t":"yes","note":"","x":0,"mn":"","mx":""},{"n":"Don Father Corleone","r":"split","c":"#c9783a","m":60,"l":157,"p":281,"s":866,"t":"yes","note":"Night Raid is a DFC family","x":0,"mn":"","mx":""},{"n":"Midnight Division","r":"split","c":"#9d6bff","m":57,"l":153,"p":294,"s":634,"t":"yes","note":"Was Underworld II","x":0,"mn":"","mx":""},{"n":"DAWN","r":"split","c":"#c3ccd8","m":48,"l":185,"p":292,"s":1024,"t":"?","note":"","x":0,"mn":"","mx":""},{"n":"M0BTIES","r":"split","c":"#ffd27a","m":"","l":"","p":"","s":216,"t":"?","note":"Map label MOBTIES; likely MOB TIES overflow, confirm","x":0,"mn":"","mx":""},{"n":"JUVIES","r":"split","c":"#d98bd6","m":37,"l":79,"p":257,"s":140,"t":"?","note":"","x":0,"mn":"","mx":""},{"n":"Eternal Problem","r":"split","c":"#ff8a4c","m":44,"l":107,"p":229,"s":0,"t":"?","note":"Holds nothing on 12/03","x":0,"mn":"","mx":""},{"n":"Night Raid","r":"split","c":"#3fc1e8","m":"","l":"","p":"","s":"","t":"?","note":"DFC family; holds nothing on 12/03","x":0,"mn":"","mx":""},{"n":"Voidwalkers","r":"split","c":"#2ec4a0","m":"","l":"","p":"","s":"","t":"no","note":"Parked for now; stays under 10 (no turf)","x":0,"mn":"","mx":""},{"n":"Antares Federation","r":"skip","c":"#8a7f5a","m":53,"l":160,"p":290,"s":424,"t":"?","note":"Candidate, liaison only (council). Set to Split if it joins the split","x":0,"mn":"","mx":""},{"n":"MW3","r":"target","c":"#7a3d5c","m":"","l":"","p":"","s":"","t":"?","note":"Enemy (Port Caldera border)","x":0,"mn":"","mx":""}],"d":[{"no":1,"name":"West Gate Cottages","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"job experience","bp":20,"st":3.4,"gb":0,"df":"+12%","ga":0,"sn":180000,"sx":180000,"sg":0},{"no":2,"name":"Upper Cypress Lane","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"attack power","bp":15,"st":5.3,"gb":0,"df":"+14.1%","ga":29,"sn":173217,"sx":280000,"sg":0},{"no":3,"name":"Hilltop Hamlet","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"takedown damage","bp":9,"st":4.3,"gb":0,"df":"+17.4%","ga":27,"sn":220000,"sx":220000,"sg":0},{"no":4,"name":"Shepherd's Row","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"property build discount","bp":5,"st":5,"gb":0,"df":"+15.8%","ga":34,"sn":260000,"sx":260000,"sg":0},{"no":5,"name":"North Lane","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"attack power","bp":14,"st":5,"gb":0,"df":"+19.8%","ga":34,"sn":260000,"sx":260000,"sg":0},{"no":6,"name":"Well Street","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"attack power","bp":11,"st":4,"gb":0,"df":"+23.5%","ga":62,"sn":210000,"sx":210000,"sg":0},{"no":7,"name":"Pilgrim Road","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"operation speed","bp":16,"st":5,"gb":0,"df":"+2%","ga":0,"sn":260000,"sx":260000,"sg":0},{"no":8,"name":"Monastery Gate Cottages","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"health regeneration","bp":8,"st":4,"gb":0,"df":"+23.2%","ga":45,"sn":210000,"sx":210000,"sg":0},{"no":9,"name":"Hill Monastery","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"boss damage","bp":32,"st":8.6,"gb":0,"df":"+53.1%","ga":73,"sn":450000,"sx":450000,"sg":0},{"no":10,"name":"Novice Row","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"defense power","bp":14,"st":5,"gb":0,"df":"+14.5%","ga":29,"sn":260000,"sx":260000,"sg":0},{"no":11,"name":"Rainwater Lane","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"property income","bp":21,"st":4,"gb":0,"df":"+20.8%~","ga":37,"sn":210000,"sx":210000,"sg":0},{"no":12,"name":"Ridge Road Homes","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"operation speed","bp":16,"st":5,"gb":0,"df":"+6%","ga":0,"sn":238972,"sx":260000,"sg":0},{"no":13,"name":"Lemon Grove Lane","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"energy regeneration","bp":10,"st":5,"gb":0,"df":"+18.7%","ga":43,"sn":139949,"sx":260000,"sg":0},{"no":14,"name":"Upper Ridge Cottages","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"attack power","bp":12,"st":4.3,"gb":0,"df":"+15.8%","ga":34,"sn":220000,"sx":220000,"sg":0},{"no":15,"name":"Hay Barn Court","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"recruitment luck","bp":5,"st":5.3,"gb":0,"df":"+14.4%~","ga":30,"sn":280000,"sx":280000,"sg":0},{"no":16,"name":"Thyme Terraces","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"property income","bp":22,"st":4.3,"gb":0,"df":"+44.8%","ga":71,"sn":220000,"sx":220000,"sg":0},{"no":17,"name":"West Terrace Homes","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"property income","bp":18,"st":3.4,"gb":0,"df":"+26.5%","ga":86,"sn":180000,"sx":180000,"sg":0},{"no":18,"name":"Lower Terrace Cottage","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"property income","bp":18,"st":3.4,"gb":0,"df":"+23.8%","ga":65,"sn":180000,"sx":180000,"sg":0},{"no":19,"name":"Oath Hall Fortress","now":"DAWN","plan":"DAWN","lock":0,"mon":1,"bt":"defense power","bp":16,"st":9.8,"gb":11,"df":"+55%","ga":184,"sn":510000,"sx":510000,"sg":1},{"no":20,"name":"Hill Estate","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"takedown damage","bp":12,"st":7.5,"gb":0,"df":"+13.7%","ga":28,"sn":390000,"sx":390000,"sg":0},{"no":21,"name":"Wicker Lane","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"defense power","bp":16,"st":5.8,"gb":0,"df":"+55%","ga":113,"sn":300000,"sx":300000,"sg":1},{"no":22,"name":"Potter's Court","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"attack power","bp":16,"st":5.8,"gb":0,"df":"+51%~","ga":69,"sn":300000,"sx":300000,"sg":0},{"no":23,"name":"Saddler's Lane","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"health regeneration","bp":12,"st":5.8,"gb":0,"df":"+44.2%","ga":35,"sn":300000,"sx":300000,"sg":0},{"no":24,"name":"Little Cypress Court","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"crate luck","bp":5,"st":4.6,"gb":0,"df":"+14.8%~","ga":31,"sn":157565,"sx":240000,"sg":0},{"no":25,"name":"Monastery Path","now":"M0BTIES","plan":"M0BTIES","lock":0,"mon":0,"bt":"job cash","bp":28,"st":4.6,"gb":0,"df":"+5.9%","ga":9,"sn":240000,"sx":240000,"sg":0},{"no":26,"name":"Walled Chapel","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"defense power","bp":16,"st":7.2,"gb":0,"df":"+53.1%","ga":73,"sn":380000,"sx":380000,"sg":1},{"no":27,"name":"Monastery Foot","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"attack power","bp":16,"st":5.8,"gb":0,"df":"+44%~","ga":36,"sn":300000,"sx":300000,"sg":0},{"no":28,"name":"Quarry Road Homes","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"operation speed","bp":15,"st":4.6,"gb":0,"df":"+18.4%","ga":30,"sn":240000,"sx":240000,"sg":0},{"no":29,"name":"Stonecutters' Row","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"property build discount","bp":5,"st":4.6,"gb":0,"df":"+52%~","ga":67,"sn":240000,"sx":240000,"sg":0},{"no":30,"name":"Quarry Terraces","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"property build discount","bp":7,"st":7.2,"gb":0,"df":"+44%~","ga":35,"sn":380000,"sx":380000,"sg":0},{"no":31,"name":"Pergola Court","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"job experience","bp":30,"st":5,"gb":0,"df":"+19.5%~","ga":33,"sn":260000,"sx":260000,"sg":0},{"no":32,"name":"Villa Gate Cottages","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"property income","bp":26,"st":5,"gb":0,"df":"+52.3%","ga":68,"sn":260000,"sx":260000,"sg":0},{"no":33,"name":"Villa Lane Cottages","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"stamina regeneration","bp":10,"st":5,"gb":0,"df":"+18.3%~","ga":32,"sn":260000,"sx":260000,"sg":0},{"no":34,"name":"North Orchard","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"defense power","bp":14,"st":5,"gb":0,"df":"+43.4%","ga":63,"sn":260000,"sx":260000,"sg":0},{"no":35,"name":"Hilltop Villa","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"crate luck","bp":7,"st":7.5,"gb":0,"df":"+43.4%","ga":63,"sn":390000,"sx":390000,"sg":0},{"no":36,"name":"Orchard Gate Homes","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"energy regeneration","bp":9,"st":4.3,"gb":0,"df":"+35.8%","ga":34,"sn":220000,"sx":220000,"sg":0},{"no":37,"name":"East Ridge Homes","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"boss damage","bp":20,"st":3.4,"gb":0,"df":"+2%","ga":0,"sn":180000,"sx":180000,"sg":0},{"no":38,"name":"East Edge Cottages","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"attack power","bp":10,"st":3.4,"gb":0,"df":"+45.2%","ga":74,"sn":180000,"sx":180000,"sg":0},{"no":39,"name":"West Wall Cottages","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"defense power","bp":10,"st":3.4,"gb":0,"df":"+6.8%","ga":11,"sn":78508,"sx":180000,"sg":0},{"no":40,"name":"Bakehouse Corner","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"job experience","bp":20,"st":3.4,"gb":0,"df":"+18.1%~","ga":29,"sn":180000,"sx":180000,"sg":0},{"no":41,"name":"Courtyard Homes","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"crew training speed","bp":12,"st":4.3,"gb":0,"df":"+4%","ga":0,"sn":220000,"sx":220000,"sg":0},{"no":42,"name":"Olive Row","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"operation payout","bp":30,"st":5,"gb":0,"df":"+15.2%","ga":32,"sn":260000,"sx":260000,"sg":0},{"no":43,"name":"Fig Tree Court","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"job experience","bp":30,"st":5,"gb":0,"df":"+16.4%","ga":30,"sn":260000,"sx":260000,"sg":0},{"no":44,"name":"Basilica Row","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"property income","bp":28,"st":5.8,"gb":0,"df":"+52.9%","ga":72,"sn":300000,"sx":300000,"sg":0},{"no":45,"name":"Domed Basilica","now":"Underworld","plan":"Underworld","lock":0,"mon":1,"bt":"health regeneration","bp":12,"st":9.3,"gb":10,"df":"+26.2%","ga":67,"sn":490000,"sx":490000,"sg":1},{"no":46,"name":"Dome View Cottage","now":"M0BTIES","plan":"M0BTIES","lock":0,"mon":0,"bt":"operation speed","bp":17,"st":5.2,"gb":0,"df":"+2%","ga":0,"sn":269096,"sx":270000,"sg":0},{"no":47,"name":"Basilica Corner","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"operation payout","bp":31,"st":5.2,"gb":0,"df":"+16.1%","ga":29,"sn":270000,"sx":270000,"sg":0},{"no":48,"name":"Cypress Court","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"job experience","bp":32,"st":6.5,"gb":0,"df":"+52.2%","ga":67,"sn":340000,"sx":340000,"sg":0},{"no":49,"name":"Twin Cypress Homes","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"boss damage","bp":32,"st":6.5,"gb":0,"df":"+55%","ga":104,"sn":52133,"sx":340000,"sg":0},{"no":50,"name":"Terrace Steps","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"recruitment luck","bp":7,"st":6.5,"gb":0,"df":"+4%","ga":0,"sn":340000,"sx":340000,"sg":0},{"no":51,"name":"Walled Court","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"job experience","bp":32,"st":7.2,"gb":0,"df":"+44.8%","ga":37,"sn":380000,"sx":380000,"sg":1},{"no":52,"name":"Aqueduct Arches","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"boss damage","bp":32,"st":6.3,"gb":0,"df":"+46.8%","ga":92,"sn":330000,"sx":330000,"sg":0},{"no":53,"name":"Miller's Cottage","now":"M0BTIES","plan":"M0BTIES","lock":0,"mon":0,"bt":"item upgrade odds","bp":3,"st":4,"gb":0,"df":"+2%","ga":0,"sn":210000,"sx":210000,"sg":0},{"no":54,"name":"Mill Knoll","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"job mastery progress","bp":32,"st":6.3,"gb":0,"df":"+15.8%","ga":34,"sn":86449,"sx":330000,"sg":0},{"no":55,"name":"East Hamlet","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"crate luck","bp":4,"st":4.3,"gb":0,"df":"+34.8%","ga":31,"sn":220000,"sx":220000,"sg":0},{"no":56,"name":"Shepherds' Rise","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"stamina regeneration","bp":7,"st":3.4,"gb":0,"df":"+34.8%","ga":31,"sn":180000,"sx":180000,"sg":0},{"no":57,"name":"West Field Cottages","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"attack power","bp":10,"st":3.4,"gb":0,"df":"+16.5%","ga":36,"sn":180000,"sx":180000,"sg":0},{"no":58,"name":"Orange Grove","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"energy regeneration","bp":7,"st":3.4,"gb":0,"df":"+18.1%~","ga":29,"sn":180000,"sx":180000,"sg":0},{"no":59,"name":"Long Lane","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"stamina regeneration","bp":10,"st":5,"gb":0,"df":"+15.8%","ga":34,"sn":41584,"sx":260000,"sg":0},{"no":60,"name":"Laurel Cottage","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"job experience","bp":20,"st":3.4,"gb":0,"df":"+17.3%~","ga":28,"sn":180000,"sx":180000,"sg":0},{"no":61,"name":"Citrus Terraces","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"item upgrade odds","bp":3,"st":4.3,"gb":0,"df":"+17.5%~","ga":28,"sn":220000,"sx":220000,"sg":0},{"no":62,"name":"Archway Lane","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"defense power","bp":14,"st":5,"gb":0,"df":"+15%","ga":26,"sn":260000,"sx":260000,"sg":0},{"no":63,"name":"Colonnade Promenade","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"attack power","bp":16,"st":6.3,"gb":0,"df":"+19.8%","ga":40,"sn":278464,"sx":330000,"sg":0},{"no":64,"name":"Promenade End Cottage","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"recruitment luck","bp":5,"st":4.6,"gb":0,"df":"+13.7%","ga":28,"sn":240000,"sx":240000,"sg":0},{"no":65,"name":"Stable Row","now":"M0BTIES","plan":"M0BTIES","lock":0,"mon":0,"bt":"operation payout","bp":28,"st":4.6,"gb":0,"df":"+2%","ga":0,"sn":141710,"sx":240000,"sg":0},{"no":66,"name":"Hayloft Cottage","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"job mastery progress","bp":31,"st":5.2,"gb":0,"df":"+4%~","ga":0,"sn":270000,"sx":270000,"sg":0},{"no":67,"name":"Weaver's Yard","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"crew training speed","bp":16,"st":8.1,"gb":0,"df":"+4%~","ga":0,"sn":430000,"sx":430000,"sg":0},{"no":68,"name":"Market Loggia","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"shop discount","bp":7,"st":8.1,"gb":0,"df":"+16.4%","ga":30,"sn":430000,"sx":430000,"sg":0},{"no":69,"name":"Piazza Steps","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"attack power","bp":15,"st":5.2,"gb":0,"df":"+15.8%","ga":34,"sn":270000,"sx":270000,"sg":0},{"no":70,"name":"Fountain Piazza","now":"Roses","plan":"Roses","lock":0,"mon":1,"bt":"energy regeneration","bp":12,"st":9.3,"gb":10,"df":"+43.8%","ga":34,"sn":424889,"sx":490000,"sg":0},{"no":71,"name":"Campanile Lane","now":"Roses","plan":"Roses","lock":0,"mon":0,"bt":"defense power","bp":16,"st":5.8,"gb":0,"df":"+52.7%","ga":70,"sn":300000,"sx":300000,"sg":0},{"no":72,"name":"Stall Street","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"shop discount","bp":6,"st":5.8,"gb":0,"df":"+15.2%","ga":32,"sn":284942,"sx":300000,"sg":0},{"no":73,"name":"Flour Lane","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"stamina regeneration","bp":9,"st":4.6,"gb":0,"df":"+14.8%","ga":31,"sn":240000,"sx":240000,"sg":0},{"no":74,"name":"Hillside Amphitheater","now":"Roses","plan":"Roses","lock":0,"mon":1,"bt":"attack power","bp":16,"st":9.8,"gb":11,"df":"+52.2%","ga":67,"sn":510000,"sx":510000,"sg":0},{"no":75,"name":"Theater Lane","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"attack power","bp":14,"st":5,"gb":0,"df":"+29%","ga":105,"sn":260000,"sx":260000,"sg":0},{"no":76,"name":"East Terrace Homes","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"property income","bp":22,"st":4.3,"gb":0,"df":"+27.1%","ga":73,"sn":220000,"sx":220000,"sg":0},{"no":77,"name":"Sheepfold Yard","now":"MOB TIES","plan":"MOB TIES","lock":0,"mon":0,"bt":"defense power","bp":10,"st":3.4,"gb":0,"df":"+46.3%","ga":84,"sn":180000,"sx":180000,"sg":1},{"no":78,"name":"Far East Cottages","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"defense power","bp":10,"st":3.4,"gb":0,"df":"+2%","ga":0,"sn":180000,"sx":180000,"sg":0},{"no":79,"name":"Orchard Barn","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"job mastery progress","bp":26,"st":4.3,"gb":0,"df":"+16.4%","ga":30,"sn":220000,"sx":220000,"sg":0},{"no":80,"name":"Walled Orchard","now":"M0BTIES","plan":"M0BTIES","lock":0,"mon":0,"bt":"job cash","bp":32,"st":6.3,"gb":0,"df":"+6.3%","ga":10,"sn":330000,"sx":330000,"sg":0},{"no":81,"name":"Wagoner's Court","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"stamina regeneration","bp":12,"st":5.8,"gb":0,"df":"+2%","ga":0,"sn":300000,"sx":300000,"sg":0},{"no":82,"name":"Pressmen's Row","now":"DAWN","plan":"DAWN","lock":0,"mon":0,"bt":"property income","bp":28,"st":5.8,"gb":0,"df":"+27%","ga":107,"sn":300000,"sx":300000,"sg":0},{"no":83,"name":"Walled Villa","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"crew training speed","bp":16,"st":6.3,"gb":0,"df":"+13.7%~","ga":28,"sn":330000,"sx":330000,"sg":0},{"no":84,"name":"Shed Row","now":"MW3","plan":"MW3","lock":0,"mon":0,"bt":"operation payout","bp":26,"st":4.3,"gb":0,"df":"+14.8%","ga":31,"sn":220000,"sx":220000,"sg":0},{"no":85,"name":"Lower Citrus Terraces","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"defense power","bp":15,"st":5.3,"gb":0,"df":"+25.3%","ga":62,"sn":280000,"sx":280000,"sg":0},{"no":86,"name":"Grove Cottage","now":"Antares Federation","plan":"Antares Federation","lock":0,"mon":0,"bt":"energy regeneration","bp":8,"st":4,"gb":0,"df":"+15.5%","ga":33,"sn":181210,"sx":210000,"sg":0},{"no":87,"name":"Seawall Cottage","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"defense power","bp":14,"st":5,"gb":0,"df":"+18.2%","ga":35,"sn":260000,"sx":260000,"sg":0},{"no":88,"name":"Seawall Market","now":"Underworld","plan":"Underworld","lock":0,"mon":0,"bt":"shop discount","bp":6,"st":6.3,"gb":0,"df":"+4%","ga":0,"sn":330000,"sx":330000,"sg":0},{"no":89,"name":"Baker's Row","now":"Midnight Division","plan":"Midnight Division","lock":0,"mon":0,"bt":"item upgrade odds","bp":6,"st":7.2,"gb":0,"df":"+18.1%~","ga":29,"sn":380000,"sx":380000,"sg":0},{"no":90,"name":"Seaside Stalls","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"job experience","bp":32,"st":8.6,"gb":0,"df":"+8%","ga":0,"sn":450000,"sx":450000,"sg":0},{"no":91,"name":"Olive Press Yard","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"takedown damage","bp":12,"st":7.2,"gb":0,"df":"+19%","ga":26,"sn":339114,"sx":380000,"sg":0},{"no":92,"name":"Fisher Cottages","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"property income","bp":26,"st":5,"gb":0,"df":"+32.9%","ga":96,"sn":135651,"sx":260000,"sg":0},{"no":93,"name":"Pergola Lane","now":"Don Father Corleone","plan":"Don Father Corleone","lock":0,"mon":0,"bt":"shop discount","bp":5,"st":5,"gb":0,"df":"+29.3%","ga":62,"sn":260000,"sx":260000,"sg":0},{"no":94,"name":"Cloister of Bells","now":"Underworld","plan":"Underworld","lock":0,"mon":1,"bt":"health regeneration","bp":12,"st":8.3,"gb":9,"df":"+15.5%","ga":33,"sn":158266,"sx":440000,"sg":0},{"no":95,"name":"Cliff Top Homes","now":"JUVIES","plan":"JUVIES","lock":0,"mon":0,"bt":"job cash","bp":26,"st":4.3,"gb":0,"df":"+14.8%","ga":31,"sn":220000,"sx":220000,"sg":0}],"set":{"mode":"strength","wm":40,"wl":30,"wp":30,"mon":2,"cap":15,"turf":10,"keep":0,"perk":3,"bw":{}}}</script>
+<script>
+(function(){
+'use strict';
+const SRC='<!doctype html>\n'+document.documentElement.outerHTML;
+const KEY0='vesperaSplitBoard.v1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SEED=JSON.parse($('seed').textContent);const KEY=KEY0+'.'+SEED.id;
+const clone=o=>JSON.parse(JSON.stringify(o));
+let S=load(), hist=[], tab='board', sel=null, filt='', drag=null;
+
+function load(){
+  try{const t=localStorage.getItem(KEY);if(t){const o=JSON.parse(t);if(o&&o.id===SEED.id&&o.d&&o.fams)return fix(o);}}catch(e){}
+  return fix(clone(SEED));
+}
+function fix(o){o.set=Object.assign({mode:'strength',wm:40,wl:30,wp:30,mon:2,cap:15,turf:10,keep:0,perk:3,bw:{}},o.set||{});if(!o.set.bw||typeof o.set.bw!=='object')o.set.bw={};
+  o.fams.forEach(f=>{['m','l','p','s','mn','mx','note'].forEach(k=>{if(f[k]==null)f[k]='';});f.x=+f.x||0;f.t=f.t||'?';f.r=f.r||'split';f.c=f.c||'#888888';});
+  o.d.forEach(d=>{d.now=d.now||'';d.plan=d.plan==null?d.now:d.plan;d.lock=d.lock?1:0;d.mon=d.mon?1:0;d.bt=d.bt||'';d.bp=(d.bp==null||d.bp==='')?'':(+d.bp||'');delete d.b;});return o;}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function snap(){hist.push(JSON.stringify(S));if(hist.length>60)hist.shift();$('bUndo').disabled=false;}
+function commit(){save();render();}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),2200);}
+
+/* ---------- model ---------- */
+const famBy=n=>S.fams.find(f=>f.n===n);
+const role=n=>{if(!n)return 'open';const f=famBy(n);return f?f.r:'open';};
+const colorOf=n=>{const f=famBy(n);return f?f.c:'#555';};
+const val=d=>d.mon?(+S.set.mon||1):1;
+const splitFams=()=>S.fams.filter(f=>f.r==='split');
+const num=v=>{const x=parseFloat(String(v).replace(/,/g,''));return isFinite(x)?x:null;};
+function maxCount(f){const cap=+S.set.cap||15,m=num(f.mx);if(m!=null)return Math.min(cap,m);return f.t==='no'?Math.max(0,(+S.set.turf||10)-1):cap;}
+function minCount(f){const m=num(f.mn);let v=m==null?0:m;if(S.set.keep)v=Math.max(v,S.d.filter(d=>d.now===f.n).length);return v;}
+function inPool(d){const r=role(d.now),p=role(d.plan);return r==='split'||r==='target'||r==='open'||p==='split';}
+
+function strengths(fs){
+  if(S.set.mode==='even')return Object.fromEntries(fs.map(f=>[f.n,(1+f.x/100)]));
+  const stats=[['m',+S.set.wm||0],['l',+S.set.wl||0],['p',+S.set.wp||0]].filter(s=>s[1]>0);
+  const out={};fs.forEach(f=>out[f.n]=0);
+  const wsum=stats.reduce((a,s)=>a+s[1],0);
+  if(!wsum||!fs.length){fs.forEach(f=>out[f.n]=1+f.x/100);return out;}
+  stats.forEach(([k,w])=>{
+    const known=fs.map(f=>num(f[k])).filter(v=>v!=null&&v>0);
+    const mean=known.length?known.reduce((a,b)=>a+b,0)/known.length:1;
+    const vals=fs.map(f=>{const v=num(f[k]);return v!=null&&v>0?v:mean;});
+    const tot=vals.reduce((a,b)=>a+b,0)||1;
+    fs.forEach((f,i)=>out[f.n]+=w*vals[i]/tot);
+  });
+  fs.forEach(f=>out[f.n]=out[f.n]/wsum*(1+f.x/100));
+  return out;
+}
+function compute(){
+  const fs=splitFams(),pool=S.d.filter(inPool);
+  const V=pool.reduce((a,d)=>a+val(d),0),N=pool.length,avg=N?V/N:1;
+  const W=strengths(fs),T={};
+  const lo={},hi={};fs.forEach(f=>{lo[f.n]=minCount(f)*avg;hi[f.n]=maxCount(f)*avg;});
+  let free=fs.map(f=>f.n),rem=V;
+  for(let it=0;it<40&&free.length;it++){
+    let ws=free.reduce((a,n)=>a+(W[n]||0),0);const t={};
+    free.forEach(n=>t[n]=ws>0?rem*(W[n]||0)/ws:rem/free.length);
+    const over=free.filter(n=>t[n]>hi[n]+1e-9),under=free.filter(n=>t[n]<lo[n]-1e-9);
+    if(!over.length&&!under.length){free.forEach(n=>T[n]=t[n]);free=[];break;}
+    const fixL=over.length?over:under;
+    fixL.forEach(n=>{T[n]=over.length?hi[n]:lo[n];rem-=T[n];});
+    free=free.filter(n=>!fixL.includes(n));
+    if(rem<0)rem=0;
+  }
+  const placed=fs.reduce((a,f)=>a+(T[f.n]||0),0);
+  const st={};S.fams.forEach(f=>st[f.n]={nc:0,nv:0,pc:0,pv:0,mon:0});
+  S.d.forEach(d=>{if(st[d.now]){st[d.now].nc++;st[d.now].nv+=val(d);}if(st[d.plan]){st[d.plan].pc++;st[d.plan].pv+=val(d);if(d.mon)st[d.plan].mon++;}});
+  const sw=fs.reduce((a,f)=>a+(W[f.n]||0),0)||1;
+  return {fs,pool,V,N,avg,W,sw,T,st,unplaced:Math.max(0,V-placed)};
+}
+function flags(f,c){
+  const s=c.st[f.n],t=c.T[f.n]||0,out=[];const mx=maxCount(f),turf=+S.set.turf||10,cap=+S.set.cap||15;
+  if(s.pc>cap)out.push(['bad','Over the '+cap+' cap']);
+  else if(s.pc>mx)out.push(['bad','Over its limit of '+mx]);
+  if(f.t!=='yes'&&s.pc>=turf&&s.nc<turf)out.push(['am',f.t==='no'?'10+ starts a turf':'10+ starts a turf if it has none']);
+  if(s.pc<minCount(f))out.push(['bad','Below its minimum']);
+  const g=s.pv-t;
+  if(Math.abs(g)<=0.75)out.push(['ok','Fair']);
+  else if(g<0)out.push(['am','Owed '+fmt(-g)]);
+  else out.push(['am','Over by '+fmt(g)]);
+  return out;
+}
+const fmt=x=>(Math.round(x*10)/10).toFixed(1).replace(/\.0$/,'');
+
+/* ---------- perks ---------- */
+const BTYPES=['attack power','defense power','stamina regeneration','health regeneration','energy regeneration','crew training speed','takedown damage','boss damage','job cash','job experience','job mastery progress','operation payout','operation speed','property income','property build discount','shop discount','crate luck','item upgrade odds','recruitment luck'];
+const BW0={'attack power':3,'defense power':3,'stamina regeneration':2.5,'health regeneration':2,'energy regeneration':1.5,'crew training speed':1.5,'takedown damage':1,'boss damage':1};
+const BABBR={'attack power':'attack','defense power':'defense','stamina regeneration':'stamina regen','health regeneration':'health regen','energy regeneration':'energy regen','crew training speed':'crew training','job experience':'job XP','job mastery progress':'job mastery','property build discount':'build discount','item upgrade odds':'upgrade odds'};
+const ab=t=>BABBR[t]||t;
+const hasB=d=>!!(d.bt&&(+d.bp>0));
+const btxt=d=>hasB(d)?('+'+d.bp+'% '+ab(d.bt)):'';
+function bw(t){const v=S.set.bw[t];return v!=null&&v!==''&&isFinite(+v)?+v:(BW0[t]!=null?BW0[t]:1);}
+function perkTypes(){const o=[];S.d.forEach(d=>{if(hasB(d)&&!o.includes(d.bt))o.push(d.bt);});return o.sort((a,b)=>bw(b)-bw(a)||BTYPES.indexOf(a)-BTYPES.indexOf(b));}
+function top2(list,t){const v=list.filter(d=>d.bt===t&&hasB(d)).map(d=>+d.bp).sort((a,b)=>b-a);return [v[0]||0,v[1]||0];}
+function perks(){
+  const fs=splitFams(),types=perkTypes(),norm={},C={},P={};
+  types.forEach(t=>{norm[t]=Math.max(...S.d.filter(d=>d.bt===t&&hasB(d)).map(d=>+d.bp))||1;});
+  fs.forEach(f=>{const L=S.d.filter(d=>d.plan===f.n);C[f.n]={};P[f.n]=0;types.forEach(t=>{const x=top2(L,t);C[f.n][t]=x;P[f.n]+=bw(t)*(x[0]+x[1])/norm[t];});});
+  const mean=fs.length?fs.reduce((a,f)=>a+P[f.n],0)/fs.length:0;
+  return {fs,types,norm,C,P,mean};
+}
+function guessType(txt){txt=txt.toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();if(!txt)return '';
+  let hit=BTYPES.find(t=>t===txt)||BTYPES.find(t=>ab(t)===txt)||BTYPES.find(t=>t.startsWith(txt))||BTYPES.find(t=>ab(t).startsWith(txt));
+  if(!hit){const w=txt.split(' ');hit=BTYPES.find(t=>w.every(x=>t.includes(x)||ab(t).includes(x)));}
+  if(!hit&&/xp|exp/.test(txt))hit='job experience';if(!hit&&/regen/.test(txt)&&/stam/.test(txt))hit='stamina regeneration';
+  return hit||'';}
+
+/* Trades districts between split families (and takes from the pool) to lower one cost:
+   distance from each fair share + perk spread (each type's two strongest, weighted) + a small charge per hand over. */
+function localSearch(K){
+  const fs=splitFams(),F=fs.length;if(F<2)return 0;
+  const c=compute(),fi={};fs.forEach((f,i)=>fi[f.n]=i);
+  const types=perkTypes(),ti={};types.forEach((t,i)=>ti[t]=i);const NT=types.length;
+  const norm=types.map(t=>Math.max(...S.d.filter(d=>d.bt===t&&hasB(d)).map(d=>+d.bp))||1),W=types.map(bw);
+  const T=fs.map(f=>c.T[f.n]||0),mx=fs.map(maxCount),mn=fs.map(minCount);
+  const D=S.d.map(d=>({v:val(d),t:hasB(d)&&ti[d.bt]!=null?ti[d.bt]:-1,p:+d.bp||0,nowF:fi[d.now]!=null?fi[d.now]:-1,ok:!d.lock&&inPool(d)}));
+  const P=S.d.map(d=>fi[d.plan]!=null?fi[d.plan]:-1);
+  const pv=new Float64Array(F),cnt=new Int32Array(F),a1=new Float64Array(F*NT),a2=new Float64Array(F*NT);
+  function cost(){
+    pv.fill(0);cnt.fill(0);a1.fill(0);a2.fill(0);let cm=0;
+    for(let i=0;i<D.length;i++){const f=P[i];if(f<0)continue;pv[f]+=D[i].v;cnt[f]++;const t=D[i].t;
+      if(t>=0){const k=f*NT+t,p=D[i].p;if(p>a1[k]){a2[k]=a1[k];a1[k]=p;}else if(p>a2[k])a2[k]=p;}
+      if(D[i].nowF>=0&&D[i].nowF!==f)cm++;}
+    let cv=0;for(let f=0;f<F;f++){const g=pv[f]-T[f];cv+=g*g;}
+    let cp=0;for(let t=0;t<NT;t++){let m=0;for(let f=0;f<F;f++)m+=a1[f*NT+t]+a2[f*NT+t];m/=F;for(let f=0;f<F;f++){const g=(a1[f*NT+t]+a2[f*NT+t]-m)/norm[t];cp+=W[t]*g*g;}}
+    return cv+K*cp+0.15*cm;
+  }
+  const el=[];for(let i=0;i<D.length;i++)if(D[i].ok)el.push(i);
+  let base=cost(),n=0;
+  for(let pass=0;pass<40;pass++){let imp=false;
+    for(let x=0;x<el.length;x++){const a=el[x];for(let y=x+1;y<el.length;y++){const b=el[y];if(P[a]===P[b]||P[a]<0||P[b]<0)continue;
+      const pa=P[a];P[a]=P[b];P[b]=pa;const c2=cost();if(c2<base-1e-6){base=c2;imp=true;n++;}else{P[b]=P[a];P[a]=pa;}}}
+    cost();const cc=Array.from(cnt);
+    for(const a of el){const from=P[a];for(let g=0;g<F;g++){if(g===from)continue;if(cc[g]+1>mx[g])continue;if(from>=0&&cc[from]-1<mn[from])continue;
+      P[a]=g;const c2=cost();if(c2<base-1e-6){base=c2;imp=true;n++;if(from>=0)cc[from]--;cc[g]++;break;}P[a]=from;}}
+    if(!imp)break;}
+  S.d.forEach((d,i)=>{if(D[i].ok&&P[i]>=0)d.plan=fs[P[i]].n;});
+  return n;
+}
+
+/* ---------- suggest ---------- */
+function suggest(){
+  snap();let moved=0;const skip=new Set();
+  for(let it=0;it<400;it++){
+    const c=compute();
+    const need=c.fs.filter(f=>!skip.has(f.n)&&c.st[f.n].pc<maxCount(f)).map(f=>({f,g:(c.T[f.n]||0)-c.st[f.n].pv})).filter(x=>x.g>0.5).sort((a,b)=>b.g-a.g);
+    if(!need.length)break;
+    const U=need[0].f,gap=need[0].g;
+    const free=S.d.filter(d=>!d.lock&&inPool(d)&&d.plan!==U.n);
+    // 1) districts still with targets or nobody
+    let cand=free.filter(d=>role(d.plan)!=='split');
+    let pick=bestFit(cand,gap,U);
+    if(!pick){
+      const sur=c.fs.filter(f=>f.n!==U.n).map(f=>({f,s:c.st[f.n].pv-(c.T[f.n]||0)})).filter(x=>x.s>0.5&&c.st[x.f.n].pc>minCount(x.f)).sort((a,b)=>b.s-a.s);
+      for(const o of sur){
+        const cs=free.filter(d=>d.plan===o.f.n);
+        const p=bestFit(cs,Math.min(gap,o.s),U);
+        if(p&&Math.abs(gap-val(p))+Math.abs(o.s-val(p))<gap+o.s-0.01){pick=p;break;}
+      }
+    }
+    if(!pick){skip.add(U.n);continue;}
+    pick.plan=U.n;moved++;
+  }
+  let swaps=0;const K=+S.set.perk||0;
+  if(K>0&&perkTypes().length){const before=S.d.map(d=>d.plan);swaps=localSearch(K);if(!swaps)S.d.forEach((d,i)=>d.plan=before[i]);}
+  commit();
+  const ch=S.d.filter(d=>d.plan!==d.now).length;
+  toast((moved||swaps)?('Plan updated: '+ch+' planned move'+(ch===1?'':'s')+(swaps?' (perks balanced too)':'')+'. Undo puts it back.'):'Already as fair as the limits allow.');
+}
+function bestFit(list,gap,U){
+  if(!list.length)return null;
+  let best=null,bs=1e9;
+  list.forEach(d=>{const v=val(d);let s=Math.abs(gap-v);if(v>gap+0.5)s+=5;if(d.now===U.n)s-=0.4;if(d.mon&&gap<v)s+=1;s+=d.no/10000;if(s<bs){bs=s;best=d;}});
+  return best;
+}
+
+/* ---------- render ---------- */
+function render(){
+  $('asof').value=S.asof||'';$('keepBox').checked=!!S.set.keep;$('noteTxt').value=S.note||'';
+  const c=compute();renderFair(c);
+  const mv=S.d.filter(d=>d.plan!==d.now).length;$('mvCnt').textContent=mv;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  ['board','grid','perks','moves','fams','set'].forEach(t=>$('t-'+t).hidden=t!==tab);
+  if(tab==='board')renderBoard(c);if(tab==='grid')renderGrid(c);if(tab==='perks')renderPerks(c);if(tab==='moves')renderMoves(c);if(tab==='fams')renderFams(c);if(tab==='set')renderSet(c);
+  $('bUndo').disabled=!hist.length;
+  if(typeof renderDrawer==='function')renderDrawer(true);
+}
+function renderFair(c){
+  const mode=S.set.mode==='even'?'Even split':'By strength ('+S.set.wm+' members, '+S.set.wl+' level, '+S.set.wp+' perks)';
+  const tgtLeft=S.d.filter(d=>role(d.plan)==='target'||(!d.plan&&inPool(d))).length;
+  $('kpis').innerHTML='<span>Pool <b>'+c.N+'</b> districts, value <b>'+fmt(c.V)+'</b></span><span>Monuments count <b>'+S.set.mon+'</b></span><span>'+esc(mode)+'</span><span>Still with targets or open <b>'+tgtLeft+'</b></span><span>Bonuses known <b>'+S.d.filter(hasB).length+'</b> of 95</span>'+(c.unplaced>0.05?'<span class="chip bad">'+fmt(c.unplaced)+' value cannot be placed under the limits</span>':'');
+  const rows=c.fs.slice().sort((a,b)=>(c.T[b.n]||0)-(c.T[a.n]||0));
+  const mx=Math.max(1,...rows.map(f=>Math.max(c.T[f.n]||0,c.st[f.n].pv)));
+  const pk=perks(),pkOn=pk.types.length>0;
+  let h='<tr><th>Family</th><th class="num">Now</th><th class="num">Plan</th><th class="num hide-s">Value</th><th class="num">Fair</th><th class="num hide-s">Weight</th><th class="num" title="Perk score against the average split family (1.0 = average). Only the two strongest of each bonus type count.">Perks</th><th class="barcell">Plan against fair share</th><th>Status</th></tr>';
+  rows.forEach(f=>{const s=c.st[f.n],t=c.T[f.n]||0,d=s.pc-s.nc;
+    h+='<tr><td><div class="fname"><span class="dot" style="background:'+f.c+'"></span>'+esc(f.n)+'</div></td>'+
+    '<td class="num">'+s.nc+'</td><td class="num">'+s.pc+(d?' <span class="delta '+(d>0?'up':'dn')+'">'+(d>0?'+':'')+d+'</span>':'')+'</td>'+
+    '<td class="num hide-s">'+fmt(s.pv)+(s.mon?' <span title="monuments">&#9733;'+s.mon+'</span>':'')+'</td><td class="num">'+fmt(t)+'</td>'+
+    '<td class="num hide-s">'+Math.round((c.W[f.n]||0)/c.sw*100)+'%</td>'+
+    '<td class="num">'+(pkOn&&pk.mean>0?'<span class="'+(pk.P[f.n]/pk.mean<0.6?'delta dn':(pk.P[f.n]/pk.mean>1.6?'delta up':''))+'">'+(pk.P[f.n]/pk.mean).toFixed(1)+'x</span>':'<span class="sub">n/a</span>')+'</td>'+
+    '<td class="barcell"><div class="bar"><i style="width:'+(s.pv/mx*100)+'%;background:'+f.c+'"></i><u style="left:calc('+(t/mx*100)+'% - 1px)"></u></div></td>'+
+    '<td>'+flags(f,c).map(x=>'<span class="chip '+x[0]+'">'+esc(x[1])+'</span>').join('')+'</td></tr>';});
+  if(!rows.length)h+='<tr><td colspan="9" class="empty">No families are set to Split. Open Families and set at least one.</td></tr>';
+  $('fairTbl').innerHTML=h;
+}
+function chip(d){
+  const mv=d.plan!==d.now;
+  return '<span class="d'+(mv?' mv':'')+(sel===d.no?' sel':'')+'" draggable="true" data-no="'+d.no+'" style="--c:'+colorOf(d.plan)+';--from:'+colorOf(d.now)+'" title="'+esc(d.no+' '+d.name+(mv?' (now '+(d.now||'open')+')':''))+'">'+
+  '<span class="n">'+d.no+'</span><span class="nm">'+esc(d.name)+'</span>'+(d.mon?'<span class="ic" title="Monument">&#9733;</span>':'')+(hasB(d)?'<span class="ic bt" title="'+esc(btxt(d))+'">'+esc(d.bp+'%')+'</span>':'')+(d.lock?'<span class="ic" title="Locked">&#128274;</span>':'')+'</span>';
+}
+function col(name,label,color,list,foot,extra){
+  return '<div class="col'+(sel!=null?' pick':'')+'" data-fam="'+esc(name)+'" style="--c:'+color+'"><div class="colh"><span class="t">'+esc(label)+'</span><span class="c">'+(extra||'')+'</span></div>'+
+  '<div class="colb">'+(list.length?list.map(chip).join(''):'<span class="empty">Drop districts here</span>')+'</div>'+(foot?'<div class="colf">'+foot+'</div>':'')+'</div>';
+}
+function renderBoard(c){
+  let h='';
+  if(sel!=null){const d=S.d.find(x=>x.no===sel);h+='<div class="note"><b>Moving '+d.no+' '+esc(d.name)+'.</b> Tap a family below to give it to them. <button class="btn sm" data-act="cancelSel">Cancel</button></div>';}
+  else h+='<div class="colnote">Drag a district to another family, or tap it for details. Dashed with a small square = planned move (square shows who holds it now).</div>';
+  h+='<div class="cols">';
+  c.fs.forEach(f=>{const s=c.st[f.n],t=c.T[f.n]||0,list=S.d.filter(d=>d.plan===f.n);
+    h+=col(f.n,f.n,f.c,list,flags(f,c).map(x=>'<span class="chip '+x[0]+'">'+esc(x[1])+'</span>').join(''),s.pc+' / fair '+fmt(t));});
+  const tgt=S.d.filter(d=>role(d.plan)==='target'||(role(d.plan)==='open'&&inPool(d)));
+  h+=col('','Up for grabs (targets and open)','#7b858f',tgt,'Districts still held by target families or by nobody. Give them to a family to plan who takes what.',tgt.length+'');
+  h+='</div>';
+  const oth=S.d.filter(d=>role(d.plan)==='skip');
+  if(oth.length){h+='<details class="others"><summary>Not in the split ('+oth.length+'): families set to Leave alone</summary><div class="cols">';
+    S.fams.filter(f=>f.r==='skip').forEach(f=>{const l=oth.filter(d=>d.plan===f.n);if(l.length)h+=col(f.n,f.n,f.c,l,'',l.length+'');});h+='</div></details>';}
+  $('t-board').innerHTML=h;
+}
+function renderGrid(c){
+  let h='<div class="gridtools"><label class="sub">Highlight</label><select class="inp" style="max-width:240px" id="gFilt"><option value="">Everyone</option>'+S.fams.map(f=>'<option'+(filt===f.n?' selected':'')+'>'+esc(f.n)+'</option>').join('')+'<option value="__mv"'+(filt==='__mv'?' selected':'')+'>Planned moves only</option></select><span class="sub">Tap a district to move it. Corner triangle shows who holds it now.</span></div><div class="grid">';
+  S.d.forEach(d=>{const mv=d.plan!==d.now,dim=filt&&(filt==='__mv'?!mv:(d.plan!==filt&&d.now!==filt));
+    h+='<div class="tile'+(mv?' mv':'')+(dim?' dim':'')+'" data-no="'+d.no+'" style="--c:'+colorOf(d.plan)+';--from:'+colorOf(d.now)+'"><div class="n">'+d.no+'</div><div class="nm">'+esc(d.name)+'</div><div class="h" style="color:'+colorOf(d.plan)+'">'+esc(d.plan||'Open')+'</div>'+
+    '<span class="ic">'+(d.mon?'&#9733;':'')+(d.lock?'&#128274;':'')+'</span>'+(hasB(d)?'<div class="bt">'+esc(btxt(d))+'</div>':'')+(d.st?'<div class="bt" style="opacity:.8">$'+d.st+'M'+(d.gb?' +'+d.gb+' gold':'')+' &middot; '+esc(d.df||'')+' def'+(d.sg?' &middot; siege':'')+'</div>':'')+(mv?'<span class="fr"></span>':'')+'</div>';});
+  $('t-grid').innerHTML=h+'</div>';
+}
+function renderPerks(c){
+  const pk=perks(),fs=pk.fs,known=S.d.filter(hasB).length;
+  let h='<div class="panel"><div class="ph"><h2>Perks by family (plan)</h2><span class="sub">Only the two strongest of each type count for a family. Cells show best + second best. Weights set how much each type matters when balancing.</span></div>';
+  h+='<div class="kpis" style="margin-bottom:8px"><span>Bonuses known <b>'+known+'</b> of 95</span><span>Types on the map <b>'+pk.types.length+'</b></span><span>Balance when suggesting: <b>'+({0:'off',1:'light',3:'normal',8:'strong'}[+S.set.perk]||S.set.perk)+'</b></span></div>';
+  if(!pk.types.length){h+='<div class="empty">No bonuses entered yet. Paste them below or tap a district and set its bonus.</div>';}
+  else{
+    h+='<div class="scroll"><table class="fair ptab"><tr><th>Bonus type</th><th class="num">Weight</th>'+fs.map(f=>'<th style="text-align:center"><span class="dot" style="background:'+f.c+';display:inline-block;vertical-align:middle"></span> '+esc(f.n)+'</th>').join('')+'<th>Districts with it (holder in plan)</th></tr>';
+    pk.types.forEach(t=>{
+      h+='<tr><td><b>'+esc(t)+'</b></td><td class="num"><input class="w inp" data-bw="'+esc(t)+'" value="'+bw(t)+'"></td>';
+      fs.forEach(f=>{const x=pk.C[f.n][t],v=x[0]+x[1],a=v/(2*pk.norm[t]);
+        h+='<td class="cell" style="background:color-mix(in srgb,'+f.c+' '+Math.round(a*55)+'%,transparent)">'+(v?fmt(v)+'%<small>'+fmt(x[0])+(x[1]?' + '+fmt(x[1]):'')+'</small>':'<span class="sub">0</span>')+'</td>';});
+      const L=S.d.filter(d=>d.bt===t&&hasB(d)).sort((a,b)=>b.bp-a.bp);
+      h+='<td><div class="plist">'+L.map(chip).join('')+'</div></td></tr>';});
+    h+='<tr><td><b>Perk score</b></td><td></td>'+fs.map(f=>'<td class="cell"><b>'+(pk.mean>0?(pk.P[f.n]/pk.mean).toFixed(1)+'x':'')+'</b></td>').join('')+'<td class="sub">1.0x = average split family</td></tr></table></div>';
+    const wasted=[];fs.forEach(f=>pk.types.forEach(t=>{const L=S.d.filter(d=>d.plan===f.n&&d.bt===t&&hasB(d));if(L.length>2)wasted.push(f.n+' holds '+L.length+' '+ab(t)+' districts (only 2 count)');}));
+    if(wasted.length)h+='<div class="note" style="margin-top:10px"><b>Not counting:</b> '+wasted.map(esc).join('; ')+'. Trading the extras to a family without that perk costs the holder nothing.</div>';
+  }
+  h+='</div><div class="panel"><div class="ph"><h2>Paste bonuses</h2><span class="sub">One per line, either <code>12 attack power 8</code> or <code>defense power 6: 4, 22, 51</code>. Short names work (attack, defense, stamina regen, job XP, crate luck).</span></div><textarea id="bonusBox" placeholder="74 attack power 16&#10;defense power 8: 4, 22, 51&#10;stamina regen 5%: 12, 30"></textarea><div class="row" style="margin-top:8px"><button class="btn pri" data-act="pasteB">Save bonuses</button><span class="sub">Types: '+BTYPES.map(esc).join(', ')+'</span></div></div>';
+  $('t-perks').innerHTML=h;
+}
+function moveList(){
+  const g={};S.d.filter(d=>d.plan!==d.now).forEach(d=>{(g[d.plan||'(open)']=g[d.plan||'(open)']||[]).push(d);});return g;
+}
+function renderMoves(c){
+  const g=moveList(),keys=Object.keys(g);
+  let h='<div class="panel"><div class="ph"><h2>Planned moves</h2><div class="sp row"><button class="btn sm" data-act="applyPlan">Moves done: make the plan the map</button><button class="btn sm warn" data-act="resetPlan">Clear the plan</button></div></div>';
+  h+='<div class="sub" style="margin-bottom:10px"><b>Hand over</b> (ally to ally): the giver pulls its garrison and the getter takes it. Never surrender: a surrender locks the giver out of that district for 12 hours. The getter must lead the siege share. <b>Take</b>: the district is still with a target family or nobody, so the getter attacks it.</div>';
+  if(!keys.length)h+='<div class="empty">No moves planned. Drag districts on the By family tab or press Suggest a fair plan.</div>';
+  keys.sort().forEach(k=>{const f=famBy(k);
+    h+='<div class="mvgrp"><h3><span class="dot" style="background:'+(f?f.c:'#555')+'"></span>To '+esc(k)+' ('+g[k].length+')</h3>';
+    g[k].sort((a,b)=>a.no-b.no).forEach(d=>{const hand=role(d.now)==='split';
+      h+='<div class="mvrow"><span class="n">'+d.no+'</span><span style="flex:1;min-width:160px">'+esc(d.name)+(d.mon?' &#9733;':'')+'</span><span class="k '+(hand?'hand':'take')+'">'+(hand?'Hand over':'Take')+'</span><span class="sub">from '+esc(d.now||'nobody')+'</span><button class="btn sm" data-undo1="'+d.no+'">Undo</button></div>';});
+    h+='</div>';});
+  $('t-moves').innerHTML=h+'</div>';
+}
+function renderFams(c){
+  const sf=splitFams();
+  const miss=(f,k)=>f.r==='split'&&S.set.mode==='strength'&&(num(f[k])==null||num(f[k])<=0)?' class="miss"':'';
+  let h='<div class="panel"><div class="ph"><h2>Families</h2><span class="sub">Edit anything; every change updates the fair share right away, using the weights in Settings. <b>Rename</b>: type over the name and every district moves with it. <b>Stats</b>: Members, Level and Perks drive Strength; Score is for reference. Yellow boxes are missing stats and count as the average until filled in. <b>Family moved tiers?</b> Press Remove (its districts go to Open for the others) or set it to Leave alone to keep it listed. <b>New family?</b> Add it at the bottom, then enter its stats.</span></div><div class="scroll"><table class="ftab"><tr><th></th><th>Name</th><th>Role</th><th>Members</th><th>Level</th><th>Perks</th><th class="hide-s">Score</th><th title="Extra credit, for example for work done in the eviction">Extra %</th><th>Min</th><th title="Blank = 15, or 9 when Turf is No">Max</th><th>Turf</th><th>Note</th><th class="num">Holds</th><th></th></tr>';
+  S.fams.forEach((f,i)=>{const s=c.st[f.n];
+    h+='<tr data-i="'+i+'"><td><input type="color" data-k="c" value="'+esc(f.c)+'"></td><td><input class="nm" data-k="n" value="'+esc(f.n)+'"></td>'+
+    '<td><select data-k="r"><option value="split"'+(f.r==='split'?' selected':'')+'>Split</option><option value="target"'+(f.r==='target'?' selected':'')+'>Target</option><option value="skip"'+(f.r==='skip'?' selected':'')+'>Leave alone</option></select></td>'+
+    '<td'+miss(f,'m')+'><input class="w" data-k="m" value="'+esc(f.m)+'"></td><td'+miss(f,'l')+'><input class="w" data-k="l" value="'+esc(f.l)+'"></td><td'+miss(f,'p')+'><input class="w" data-k="p" value="'+esc(f.p)+'"></td>'+
+    '<td class="hide-s"><input class="w" data-k="s" value="'+esc(f.s)+'"></td><td><input class="w" data-k="x" value="'+esc(f.x||'')+'" placeholder="0"></td>'+
+    '<td><input class="w" data-k="mn" value="'+esc(f.mn)+'" placeholder="0"></td><td><input class="w" data-k="mx" value="'+esc(f.mx)+'" placeholder="'+maxCount(Object.assign({},f,{mx:''}))+'"></td>'+
+    '<td><select data-k="t"><option value="?"'+(f.t==='?'?' selected':'')+'>Not known</option><option value="yes"'+(f.t==='yes'?' selected':'')+'>Yes</option><option value="no"'+(f.t==='no'?' selected':'')+'>No, stay under 10</option></select></td>'+
+    '<td><input data-k="note" value="'+esc(f.note)+'"></td><td class="num">'+s.nc+(s.pc!==s.nc?' &rarr; '+s.pc:'')+'</td>'+
+    '<td><button class="btn sm warn" data-rm="'+i+'">Remove</button></td></tr>';});
+  h+='</table></div><div class="addrow"><input class="inp" id="newName" placeholder="New family name"><select class="inp" id="newRole" style="max-width:150px"><option value="split">Split</option><option value="target">Target</option><option value="skip">Leave alone</option></select><button class="btn pri" data-act="addFam">Add family</button></div>';
+  h+='<div class="sub" style="margin-top:10px"><b>Split</b>: shares the districts. <b>Target</b>: its districts go into the pool to be taken. <b>Leave alone</b>: not counted. Removing a family sends its districts to Open (in the pool).</div></div>';
+  h+='<div class="panel"><div class="ph"><h2>Paste holders</h2><span class="sub">Update the map in one go. One family per line: <code>Roses: 2, 10, 16</code>. Unknown names are added as Leave alone.</span></div><textarea id="pasteBox" placeholder="Underworld I: 6, 8, 11&#10;Dusk: 19, 21, 22"></textarea><div class="row" style="margin-top:8px"><label class="sub"><input type="checkbox" id="pastePlan" checked> Move planned holders too where the plan had not changed</label><button class="btn pri" data-act="paste">Update the map</button></div></div>';
+  $('t-fams').innerHTML=h;
+}
+function renderSet(c){
+  const s=S.set;
+  let h='<div class="panel"><div class="ph"><h2>How shares are worked out</h2></div><div class="setg">'+
+  '<div><label>Fair share by</label><select data-s="mode"><option value="strength"'+(s.mode==='strength'?' selected':'')+'>Strength (members, level, perks)</option><option value="even"'+(s.mode==='even'?' selected':'')+'>Even split</option></select></div>'+
+  '<div><label>Weight: members</label><input data-s="wm" type="number" min="0" value="'+s.wm+'"></div>'+
+  '<div><label>Weight: level</label><input data-s="wl" type="number" min="0" value="'+s.wl+'"></div>'+
+  '<div><label>Weight: perk levels</label><input data-s="wp" type="number" min="0" value="'+s.wp+'"></div>'+
+  '<div><label>A monument counts as</label><input data-s="mon" type="number" min="1" step="0.5" value="'+s.mon+'"></div>'+
+  '<div><label>District cap per family</label><input data-s="cap" type="number" min="1" value="'+s.cap+'"></div>'+
+  '<div><label>Families keep what they hold now</label><select data-s="keep"><option value="0"'+(s.keep?'':' selected')+'>No, share the whole pool</option><option value="1"'+(s.keep?' selected':'')+'>Yes, share only targets and open</option></select></div>'+
+  '<div><label>Balance perks when suggesting</label><select data-s="perk"><option value="0"'+(+s.perk===0?' selected':'')+'>Off: districts only</option><option value="1"'+(+s.perk===1?' selected':'')+'>Light</option><option value="3"'+(+s.perk===3?' selected':'')+'>Normal</option><option value="8"'+(+s.perk===8?' selected':'')+'>Strong (more trades)</option></select></div>'+
+  '<div><label>Turf starts at</label><input data-s="turf" type="number" min="1" value="'+s.turf+'"></div>'+
+  '</div></div>';
+  h+='<div class="panel"><div class="ph"><h2>Share and load</h2></div><div class="row"><button class="btn" data-act="share">Copy share code</button><button class="btn" data-act="saveCopy">Save a copy (one file)</button><button class="btn warn" data-act="resetAll">Start over from the file</button></div>'+
+  '<div class="lab">Load a share code</div><textarea id="loadBox" placeholder="Paste a VSB1 code here"></textarea><div class="row" style="margin-top:8px"><button class="btn pri" data-act="loadCode">Load code</button></div></div>';
+  h+='<div class="panel help"><div class="ph"><h2>Help</h2></div>'+
+  '<h3>What this is</h3><p>A planning board for splitting the Vespera districts between the allied families. Nothing here changes the game. Each family has a <b>Now</b> holder (the map) and a <b>Plan</b> holder (the proposal). Moving a district changes the plan; the Moves tab lists what has to happen in game.</p>'+
+  '<h3>How the fair share is worked out</h3><ul><li><b>Pool</b>: every district held by a Split or Target family or by nobody. Each counts 1, a monument counts what you set above.</li><li><b>Strength</b>: each Split family\'s share of the members, level and perk totals, weighted as set above. A missing stat counts as the average. <b>Extra %</b> on a family adds credit, for example for doing the work in the eviction. Score is not used, because score comes from districts held.</li><li><b>Families keep what they hold now</b> (switch at the top): when on, no family is planned below what it holds on the map, so only target and open districts get shared out.</li><li>The pool is shared by strength, then no family goes under its Min or over its Max (blank Max is the cap, or one under the turf line when Turf is No), and what is left is shared again among the rest.</li><li><b>Suggest a fair plan</b> moves districts from targets first, then from families over their share to families under it. With perk balance on, it then trades districts between families so each bonus type is spread as evenly as it can be, with a small charge per hand over so it does not trade for nothing. Locked districts never move. Undo puts it back.</li><li><b>Perks</b>: only the two strongest bonuses of each type count for a family (in-game All Bonuses note), so a third attack district adds nothing for its holder but would count in full for a family that has none. The Perks score is the sum over types of weight times (best plus second best) divided by the best of that type on the map; 1.0x is the average split family.</li></ul>'+
+  '<h3>Game rules that matter here</h3><ul><li>One city per family. The cap is 15 districts; a family at 15 cannot start an attack until it drops one.</li><li>A turf starts at 10 districts and lasts until the family loses every district in the city. Only a family with a turf can win the city border, by time in first at season end. If every ally stays at 9, no ally can win Vespera.</li><li>Hand over by pulling the garrison, never by surrender: a surrender locks the giver out of that district for 12 hours. Capture goes to the highest siege share, so the getter must lead it.</li><li>Fortifications are destroyed on capture: build only on districts a family is keeping.</li><li>Each connected district adds 2% garrison defense, so blocks of districts next to each other hold better.</li></ul>'+
+  '<h3>Sharing</h3><p><b>Save a copy</b> downloads this board as one file with your split inside; anyone can open it in a browser, no account needed. <b>Share code</b> copies a short code that loads the same split into anyone\'s copy of the board. Edits stay in each person\'s own browser until shared again.</p></div>';
+  $('t-set').innerHTML=h;
+}
+
+/* ---------- sheet ---------- */
+function openSheet(no){
+  const d=S.d.find(x=>x.no===no);if(!d)return;
+  const fb=(n,on)=>'<button class="fb'+(on?' on':'')+'" data-give="'+esc(n)+'" style="--c:'+colorOf(n)+'">'+esc(n||'Open')+'</button>';
+  const groups=[['split','Split families'],['target','Targets'],['skip','Leave alone']];
+  let h='<h3>'+d.no+' '+esc(d.name)+'</h3><div class="sub">Now: <b style="color:'+colorOf(d.now)+'">'+esc(d.now||'Open')+'</b>'+(d.plan!==d.now?' &nbsp;Plan: <b style="color:'+colorOf(d.plan)+'">'+esc(d.plan||'Open')+'</b>':'')+(d.mon?' &nbsp;&#9733; Monument':'')+(hasB(d)?' &nbsp;<b style="color:var(--amber)">'+esc(btxt(d))+'</b>':'')+'</div>'+(d.st?'<div class="sub">Stipend $'+d.st+'M every 2 hours'+(d.gb?' + '+d.gb+' gold bars':'')+' &middot; Defense '+esc(d.df||'')+' &middot; Garrison '+(d.ga||0)+'/250 &middot; Strength '+(d.sn||0).toLocaleString()+' / '+(d.sx||0).toLocaleString()+(d.sg?' &middot; under siege 12/03':'')+'</div>':'');
+  h+='<div class="lab">Give it to (plan)</div>';
+  groups.forEach(([r,l])=>{const fs=S.fams.filter(f=>f.r===r);if(!fs.length)return;h+='<div class="sub" style="margin-top:6px">'+l+'</div><div class="fbtns">'+fs.map(f=>fb(f.n,d.plan===f.n)).join('')+(r==='target'?fb('',d.plan===''):'')+'</div>';});
+  h+='<div class="row" style="margin-top:6px">'+(d.plan!==d.now?'<button class="btn sm" data-act="back1">Back to the map holder</button>':'')+'<button class="btn sm" data-act="lock1">'+(d.lock?'Unlock':'Lock (Suggest leaves it alone)')+'</button></div>';
+  h+='<div class="lab">Fix the map (who holds it now)</div><div class="row"><select class="inp" id="nowSel" style="max-width:260px"><option value="">Open (nobody)</option>'+S.fams.map(f=>'<option'+(f.n===d.now?' selected':'')+'>'+esc(f.n)+'</option>').join('')+'</select><button class="btn sm" data-act="setNow">Set</button></div>';
+  h+='<div class="lab">District details</div><div class="row"><input class="inp" id="dName" value="'+esc(d.name)+'" style="max-width:260px"><select class="inp" id="dBt" style="max-width:220px"><option value="">No bonus known</option>'+BTYPES.map(t=>'<option'+(t===d.bt?' selected':'')+' value="'+esc(t)+'">'+esc(t)+'</option>').join('')+'</select><input class="inp" id="dBp" type="number" min="0" step="0.5" value="'+esc(d.bp)+'" placeholder="%" style="max-width:80px"><label class="sub"><input type="checkbox" id="dMon"'+(d.mon?' checked':'')+'> Monument</label><button class="btn sm" data-act="saveD">Save</button></div>';
+  h+='<div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="close">Close</button></div>';
+  $('sheet').innerHTML=h;$('sheet').dataset.no=no;$('veil').classList.add('on');
+}
+function closeSheet(){$('veil').classList.remove('on');}
+
+/* ---------- share ---------- */
+async function toB64(str){
+  const bytes=new TextEncoder().encode(str);let out=bytes,z='';
+  if(window.CompressionStream){try{const cs=new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));out=new Uint8Array(await new Response(cs).arrayBuffer());z='z';}catch(e){out=bytes;z='';}}
+  let b='';for(let i=0;i<out.length;i++)b+=String.fromCharCode(out[i]);
+  return 'VSB1'+z+'.'+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function fromB64(code){
+  code=code.trim();const m=code.match(/^VSB1(z?)\.([A-Za-z0-9_\-]+)$/);if(!m)throw new Error('Not a VSB1 code');
+  let s=m[2].replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';
+  const bin=atob(s),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  let out=bytes;
+  if(m[1]){if(!window.DecompressionStream)throw new Error('This browser cannot open compressed codes');const ds=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));out=new Uint8Array(await new Response(ds).arrayBuffer());}
+  return new TextDecoder().decode(out);
+}
+function pack(){
+  const fi=n=>n?S.fams.findIndex(f=>f.n===n):-1;
+  const nm={},bn={},mo=[];SEED.d.forEach((sd,i)=>{const d=S.d[i];if(!d)return;if(d.name!==sd.name)nm[d.no]=d.name;if(d.bt!==(sd.bt||'')||String(d.bp)!==String(sd.bp==null?'':sd.bp))bn[d.no]=[BTYPES.indexOf(d.bt),d.bp];if(!!d.mon!==!!sd.mon)mo.push(d.no);});
+  return {v:2,asof:S.asof,note:S.note,set:S.set,f:S.fams.map(f=>[f.n,f.r,f.c,f.m,f.l,f.p,f.s,f.x,f.mn,f.mx,f.t,f.note]),
+    now:S.d.map(d=>fi(d.now)),plan:S.d.map(d=>fi(d.plan)),lock:S.d.filter(d=>d.lock).map(d=>d.no),nm,bn,mo};
+}
+function unpack(o){
+  if(!o||(o.v!==1&&o.v!==2)||!o.f||!o.now)throw new Error('Code is not for this board');
+  const fams=o.f.map(a=>({n:a[0],r:a[1],c:a[2],m:a[3],l:a[4],p:a[5],s:a[6],x:a[7],mn:a[8],mx:a[9],t:a[10],note:a[11]}));
+  const d=clone(SEED.d).map((x,i)=>{const fn=j=>j>=0&&fams[j]?fams[j].n:'';x.now=fn(o.now[i]);x.plan=fn(o.plan[i]);x.lock=(o.lock||[]).includes(x.no)?1:0;
+    if(o.nm&&o.nm[x.no]!=null)x.name=o.nm[x.no];if(o.v===2&&o.bn&&o.bn[x.no]!=null){const q=o.bn[x.no];x.bt=q[0]>=0?BTYPES[q[0]]:'';x.bp=q[1];}if((o.mo||[]).includes(x.no))x.mon=x.mon?0:1;return x;});
+  return fix({v:2,id:SEED.id,asof:o.asof,note:o.note,set:o.set,fams,d});
+}
+async function copyText(t,msg){
+  try{await navigator.clipboard.writeText(t);toast(msg);}
+  catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast(msg);}catch(e2){toast('Copy failed: select and copy by hand');}ta.remove();}
+}
+async function doShare(){const code=await toB64(JSON.stringify(pack()));copyText(code,'Share code copied ('+code.length+' characters)');}
+function saveCopy(){
+  const st=clone(S);st.id='copy-'+Date.now().toString(36);
+  const json=JSON.stringify(st).replace(/</g,'\\u003c');
+  const out=SRC.replace(/(<script type="application\/json" id="seed">)[\s\S]*?(<\/script>)/,(m,a,b)=>a+json+b);
+  const blob=new Blob([out],{type:'text/html'}),a=document.createElement('a');
+  const dt=new Date(),mmdd=String(dt.getMonth()+1).padStart(2,'0')+String(dt.getDate()).padStart(2,'0');
+  a.href=URL.createObjectURL(blob);a.download='Vespera_Split_Board_shared_'+mmdd+'.html';document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);toast('Copy saved with your split inside');
+}
+function discord(){
+  const c=compute(),pk=perks();const rows=c.fs.slice().sort((a,b)=>(c.T[b.n]||0)-(c.T[a.n]||0));
+  const w=Math.min(18,Math.max(6,...rows.map(f=>f.n.length)));
+  let t='**Vespera split ('+(S.set.mode==='even'?'even':'by strength')+', monuments count '+S.set.mon+')**\n```\n'+'Family'.padEnd(w)+'  Now Plan  Fair'+(pk.types.length?' Perks':'')+'\n';
+  rows.forEach(f=>{const s=c.st[f.n];t+=f.n.slice(0,w).padEnd(w)+String(s.nc).padStart(5)+String(s.pc).padStart(5)+fmt(c.T[f.n]||0).padStart(6)+(pk.types.length&&pk.mean>0?((pk.P[f.n]/pk.mean).toFixed(1)+'x').padStart(6):'')+'\n';});
+  t+='```\n';
+  const g=moveList(),ks=Object.keys(g).sort();
+  if(ks.length){t+='**Moves**\n';let lines=[];ks.forEach(k=>{g[k].sort((a,b)=>a.no-b.no);lines.push('To '+k+': '+g[k].map(d=>d.no+' '+d.name+(role(d.now)==='split'?' (from '+d.now+')':' (take)')).join(', '));});
+    for(const l of lines){if((t+l).length>1850){t+='...more moves on the board\n';break;}t+='- '+l+'\n';}
+    t+='Hand overs: pull the garrison, never surrender (12 hour lockout).';}
+  else t+='No moves planned yet.';
+  copyText(t.slice(0,1990),'Discord post copied ('+Math.min(t.length,1990)+' characters)');
+}
+
+/* ---------- actions ---------- */
+function give(no,n){const d=S.d.find(x=>x.no===no);if(!d||d.plan===n)return;snap();d.plan=n;commit();}
+function doPasteB(){
+  const txt=$('bonusBox').value;if(!txt.trim())return;snap();let n=0;const bad=[];
+  txt.split(/\n+/).forEach(line=>{line=line.trim();if(!line)return;let m;
+    if((m=line.match(/^#?(\d{1,2})\s*[-:.]?\s+([A-Za-z][A-Za-z .]*?)\s*\+?(\d+(?:\.\d+)?)\s*%?$/))){const d=S.d.find(x=>x.no===+m[1]),t=guessType(m[2]);if(d&&t){d.bt=t;d.bp=+m[3];n++;}else bad.push(line);return;}
+    if((m=line.match(/^\+?(?:(\d+(?:\.\d+)?)\s*%?\s+)?([A-Za-z][A-Za-z .]*?)\s*\+?(\d+(?:\.\d+)?)?\s*%?\s*:\s*([\d,\s]+)$/))){const pct=+(m[1]||m[3]),t=guessType(m[2]);if(!t||!pct){bad.push(line);return;}
+      m[4].split(/[\s,]+/).filter(Boolean).forEach(x=>{const d=S.d.find(y=>y.no===+x);if(d){d.bt=t;d.bp=pct;n++;}});return;}
+    bad.push(line);});
+  commit();toast('Saved '+n+' bonus'+(n===1?'':'es')+(bad.length?'; could not read: '+bad.slice(0,3).join(' | '):''));
+}
+function doPaste(){
+  const txt=$('pasteBox').value,alsoPlan=$('pastePlan').checked;if(!txt.trim())return;
+  snap();let n=0,added=[];
+  txt.split(/\n+/).forEach(line=>{const m=line.match(/^\s*(.+?)\s*[:\-=]\s*([\d,\s]+)\s*$/);if(!m)return;
+    let name=m[1].trim(),f=S.fams.find(x=>x.n.toLowerCase()===name.toLowerCase());
+    if(!f){f={n:name,r:'skip',c:'#6b7680',m:'',l:'',p:'',s:'',x:0,mn:'',mx:'',t:'?',note:'Added by paste'};S.fams.push(f);added.push(name);}
+    m[2].split(/[\s,]+/).filter(Boolean).forEach(x=>{const d=S.d.find(y=>y.no===+x);if(!d)return;if(alsoPlan&&d.plan===d.now)d.plan=f.n;d.now=f.n;n++;});});
+  commit();toast('Updated '+n+' districts'+(added.length?'; added '+added.join(', '):''));
+}
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('[data-t],[data-act],[data-give],[data-rm],[data-undo1],.tile,.d,.col');if(!t)return;
+  if(t.dataset.t){tab=t.dataset.t;sel=null;render();return;}
+  if(t.dataset.give!==undefined){const no=+$('sheet').dataset.no;give(no,t.dataset.give);openSheet(no);return;}
+  if(t.dataset.rm!==undefined){const i=+t.dataset.rm,f=S.fams[i];if(t.dataset.arm!=='1'){t.dataset.arm='1';t.textContent='Sure?';setTimeout(()=>{if(t.isConnected){t.dataset.arm='';t.textContent='Remove';}},2500);return;}
+    snap();S.d.forEach(d=>{if(d.now===f.n)d.now='';if(d.plan===f.n)d.plan='';});S.fams.splice(i,1);commit();toast(f.n+' removed; its districts are Open');return;}
+  if(t.dataset.undo1){const d=S.d.find(x=>x.no===+t.dataset.undo1);snap();d.plan=d.now;commit();return;}
+  const a=t.dataset.act;
+  if(a){const no=+$('sheet').dataset.no,d=S.d.find(x=>x.no===no);
+    if(a==='close')return closeSheet();
+    if(a==='back1'){snap();d.plan=d.now;commit();return openSheet(no);}
+    if(a==='lock1'){snap();d.lock=d.lock?0:1;commit();return openSheet(no);}
+    if(a==='setNow'){snap();const was=d.now,v=$('nowSel').value;if(d.plan===was)d.plan=v;d.now=v;commit();return openSheet(no);}
+    if(a==='saveD'){snap();d.name=$('dName').value.trim()||d.name;d.bt=$('dBt').value;d.bp=$('dBp').value===''?'':(+$('dBp').value||'');d.mon=$('dMon').checked?1:0;commit();return openSheet(no);}
+    if(a==='cancelSel'){sel=null;render();return;}
+    if(a==='applyPlan'){snap();S.d.forEach(d=>d.now=d.plan);commit();toast('Plan is now the map');return;}
+    if(a==='resetPlan'){snap();S.d.forEach(d=>d.plan=d.now);commit();toast('Plan cleared');return;}
+    if(a==='addFam'){const n=$('newName').value.trim();if(!n)return;if(famBy(n))return toast('That name is already on the board');snap();
+      const pal=['#c3ccd8','#e6c84f','#53d6a8','#ff6fae','#7fb2ff','#c9a0ff','#ffa25c','#8ee07a'];S.fams.push({n,r:$('newRole').value,c:pal[S.fams.length%pal.length],m:'',l:'',p:'',s:'',x:0,mn:'',mx:'',t:'?',note:''});commit();toast(n+' added');return;}
+    if(a==='paste')return doPaste();
+    if(a==='pasteB')return doPasteB();
+    if(a==='share')return doShare();
+    if(a==='saveCopy')return saveCopy();
+    if(a==='resetAll'){if(t.dataset.arm!=='1'){t.dataset.arm='1';t.textContent='Click again to start over';return;}snap();S=fix(clone(SEED));commit();toast('Back to the file as it was saved');return;}
+    if(a==='loadCode'){try{const o=unpack(JSON.parse(await fromB64($('loadBox').value)));snap();S=o;commit();toast('Code loaded');}catch(err){toast('Could not load: '+err.message);}return;}
+    return;}
+  if(t.classList.contains('col')&&sel!=null){give(sel,t.dataset.fam);sel=null;render();return;}
+  if(t.classList.contains('d')){const no=+t.dataset.no;if(sel===no){sel=null;render();return;}if(e.shiftKey||sel!=null){sel=no;render();return;}openSheet(no);return;}
+  if(t.classList.contains('tile')){openSheet(+t.dataset.no);return;}
+});
+$('veil').addEventListener('click',e=>{if(e.target.id==='veil')closeSheet();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();if(sel!=null){sel=null;render();}}if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();undo();}});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='gFilt'){filt=el.value;render();return;}
+  if(el.id==='keepBox'){snap();S.set.keep=el.checked?1:0;commit();toast(el.checked?'Families keep what they hold; only targets and open districts are shared':'Everything in the pool is shared');return;}
+  if(el.id==='asof'||el.id==='noteTxt'){S[el.id==='asof'?'asof':'note']=el.value;save();return;}
+  if(el.dataset.s){snap();const k=el.dataset.s;S.set[k]=k==='mode'?el.value:(+el.value||0);commit();return;}
+  if(el.dataset.bw){snap();S.set.bw[el.dataset.bw]=el.value===''?'':(+el.value||0);commit();return;}
+  const tr=el.closest('tr[data-i]');if(tr&&el.dataset.k){const f=S.fams[+tr.dataset.i],k=el.dataset.k;let v=el.value;
+    if(k==='n'){v=v.trim();if(!v||(v!==f.n&&famBy(v))){toast(v?'That name is already on the board':'Name cannot be empty');render();return;}snap();const old=f.n;S.d.forEach(d=>{if(d.now===old)d.now=v;if(d.plan===old)d.plan=v;});f.n=v;if(filt===old)filt=v;commit();return;}
+    snap();f[k]=k==='x'?(+v||0):v;commit();}
+});
+/* drag and drop */
+document.addEventListener('dragstart',e=>{const d=e.target.closest&&e.target.closest('.d');if(!d)return;drag=+d.dataset.no;try{e.dataTransfer.setData('text/plain',String(drag));e.dataTransfer.effectAllowed='move';}catch(x){}});
+document.addEventListener('dragover',e=>{const c=e.target.closest&&e.target.closest('.col');if(!c||drag==null)return;e.preventDefault();document.querySelectorAll('.col.drop').forEach(x=>x!==c&&x.classList.remove('drop'));c.classList.add('drop');});
+document.addEventListener('dragleave',e=>{const c=e.target.closest&&e.target.closest('.col');if(c&&!c.contains(e.relatedTarget))c.classList.remove('drop');});
+document.addEventListener('drop',e=>{const c=e.target.closest&&e.target.closest('.col');if(!c||drag==null)return;e.preventDefault();const no=drag;drag=null;c.classList.remove('drop');give(no,c.dataset.fam);});
+document.addEventListener('dragend',()=>{drag=null;document.querySelectorAll('.col.drop').forEach(x=>x.classList.remove('drop'));});
+
+
+/* ---------- districts drawer and pop out ---------- */
+let dQ='',dF='all',dFam='',dBt='',dSort='no',pipWin=null;
+function dShell(pip){
+  const fo=S.fams.map(f=>'<option value="'+esc(f.n)+'"'+(dFam===f.n?' selected':'')+'>'+esc(f.n)+'</option>').join('');
+  const bo=BTYPES.filter(t=>S.d.some(d=>d.bt===t)).map(t=>'<option value="'+esc(t)+'"'+(dBt===t?' selected':'')+'>'+esc(t)+'</option>').join('');
+  return '<div class="dhead"><div class="row1"><h2>Vespera districts</h2><div class="row" style="gap:6px">'+(pip?'':'<button class="btn sm" data-dd="pop" title="Small window that stays on top of the game">Pop out</button><button class="btn sm" data-dd="close">Close</button>')+'</div></div>'+
+   '<input class="inp" data-dd="q" placeholder="Number, name, bonus or family" autocomplete="off" value="'+esc(dQ)+'">'+
+   '<div class="dfilt">'+[['all','All 95'],['mon','Monuments'],['sg','Sieges and damage'],['mv','Planned moves']].map(([k,l])=>'<button data-df="'+k+'"'+(dF===k?' class="on"':'')+'>'+l+'</button>').join('')+'</div>'+
+   '<div class="dfilt"><select class="inp" data-dd="fam"><option value="">Every family</option>'+fo+'<option value="__open"'+(dFam==='__open'?' selected':'')+'>Open (nobody)</option></select><select class="inp" data-dd="bt"><option value="">Every bonus</option>'+bo+'</select><select class="inp" data-dd="sort" style="flex:none;min-width:0"><option value="no"'+(dSort==='no'?' selected':'')+'>By number</option><option value="bp"'+(dSort==='bp'?' selected':'')+'>Biggest bonus</option><option value="st"'+(dSort==='st'?' selected':'')+'>Biggest stipend</option></select></div></div>'+
+   '<div class="dcount" data-dcount></div><div class="dlist" data-dlist></div>';
+}
+function dRows(){
+  const q=dQ.trim().toLowerCase();
+  let L=S.d.filter(d=>{
+    if(dF==='mon'&&!d.mon)return false;
+    if(dF==='sg'&&!(d.sg||(d.sx&&d.sn<d.sx)))return false;
+    if(dF==='mv'&&d.plan===d.now)return false;
+    if(dFam){const want=dFam==='__open'?'':dFam;if(d.now!==want&&d.plan!==want)return false;}
+    if(dBt&&d.bt!==dBt)return false;
+    if(q){const hay=(d.no+' #'+d.no+' '+d.name+' '+d.now+' '+d.plan+' '+btxt(d)+' '+d.bt).toLowerCase();if(/^#?\d+$/.test(q))return String(d.no)===q.replace('#','');return q.split(/\s+/).every(w=>hay.includes(w));}
+    return true;});
+  if(dSort==='bp')L.sort((a,b)=>(+b.bp||0)-(+a.bp||0)||a.no-b.no);else if(dSort==='st')L.sort((a,b)=>(+b.st||0)-(+a.st||0)||a.no-b.no);else L.sort((a,b)=>a.no-b.no);
+  return L;
+}
+function dRowHtml(d){
+  const mv=d.plan!==d.now,dmg=d.sx&&d.sn<d.sx?Math.round(d.sn*100/d.sx):100;
+  const meta=[d.st?'$'+d.st+'M / 2h'+(d.gb?' + '+d.gb+' gold':''):'',d.df?esc(d.df)+' def':'',d.ga!=null&&d.st?'garrison '+d.ga+'/250':'',dmg<100?dmg+'% strength':''].filter(Boolean).join(' &middot; ');
+  return '<div class="drow" data-dno="'+d.no+'" style="--c:'+colorOf(d.plan)+'"><div class="dnum">'+d.no+'</div><div class="dname">'+esc(d.name)+'</div>'+
+    '<div class="dside"><button class="dcopy" data-dcopy="'+d.no+'" title="Copy for Discord">Copy</button>'+(d.mon?'<span class="dtag mon">&#9733; Monument</span>':'')+(d.sg?'<span class="dtag sg">Siege</span>':'')+(mv?'<span class="dtag pl">Plan</span>':'')+'</div>'+
+    '<div class="dhold"><span style="color:'+colorOf(d.now)+'">'+esc(d.now||'Open')+'</span>'+(mv?' &rarr; <span style="color:'+colorOf(d.plan)+'">'+esc(d.plan||'Open')+'</span>':'')+'</div>'+
+    '<div class="dbon">'+(hasB(d)?'+'+d.bp+'% '+esc(d.bt):'<span style="color:var(--muted);font-weight:500">No bonus known</span>')+'</div>'+
+    (meta?'<div class="dmeta">'+meta+'</div>':'')+'</div>';
+}
+function dFill(root){
+  if(!root)return;const L=dRows();
+  const c=root.querySelector('[data-dcount]'),l=root.querySelector('[data-dlist]');if(!c||!l)return;
+  c.textContent=L.length+' of '+S.d.length+' districts'+(L.length?' · $'+(Math.round(L.reduce((a,d)=>a+(+d.st||0),0)*10)/10)+'M every 2 hours':'');
+  l.innerHTML=L.length?L.map(dRowHtml).join(''):'<div class="sub" style="padding:12px">Nothing matches.</div>';
+}
+function dRoots(){const r=[];if(!$('drawer').hidden)r.push($('drawer'));if(pipWin&&pipWin.document){const p=pipWin.document.getElementById('drawerPip');if(p)r.push(p);}return r;}
+function renderDrawer(full){dRoots().forEach(root=>{if(full||!root.querySelector('[data-dlist]'))root.innerHTML=dShell(root.id==='drawerPip');dFill(root);});}
+function openDrawer(open){$('drawer').hidden=!open;$('dBtn').hidden=open;$('dBtn').setAttribute('aria-expanded',open?'true':'false');if(open){renderDrawer(true);const i=$('drawer').querySelector('[data-dd="q"]');i&&i.focus();}}
+function dCopy(no){const d=S.d.find(x=>x.no===+no);if(!d)return;copyText('#'+d.no+' '+d.name+(hasB(d)?' (+'+d.bp+'% '+ab(d.bt)+')':'')+(d.mon?' monument':''),'Copied #'+d.no+' '+d.name);}
+function dWire(root,doc){
+  root.addEventListener('click',e=>{
+    const cp=e.target.closest('[data-dcopy]');if(cp){e.stopPropagation();dCopy(cp.dataset.dcopy);return;}
+    const f=e.target.closest('[data-df]');if(f){dF=f.dataset.df;renderDrawer(true);return;}
+    const a=e.target.closest('[data-dd]');if(a&&a.tagName==='BUTTON'){if(a.dataset.dd==='close')openDrawer(false);if(a.dataset.dd==='pop')popOut();return;}
+    const r=e.target.closest('[data-dno]');if(r){if(doc!==document)window.focus();openSheet(+r.dataset.dno);}
+  });
+  root.addEventListener('input',e=>{if(e.target.dataset.dd==='q'){dQ=e.target.value;dRoots().forEach(x=>{if(x!==root){const i=x.querySelector('[data-dd="q"]');if(i)i.value=dQ;}dFill(x);});}});
+  root.addEventListener('change',e=>{const k=e.target.dataset.dd;if(k==='fam'){dFam=e.target.value;}else if(k==='bt'){dBt=e.target.value;}else if(k==='sort'){dSort=e.target.value;}else return;e.stopPropagation();renderDrawer(true);});
+}
+async function popOut(){
+  if(pipWin&&!pipWin.closed){pipWin.focus&&pipWin.focus();return;}
+  let w=null;
+  try{if('documentPictureInPicture' in window)w=await window.documentPictureInPicture.requestWindow({width:420,height:680});}catch(e){w=null;}
+  if(!w){w=window.open('','vsbDistricts','width=440,height=720');if(!w){toast('Pop out was blocked. Allow pop ups for this file, or use Chrome or Edge.');return;}w.document.open();w.document.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');w.document.close();}
+  pipWin=w;const doc=w.document;doc.title='Vespera districts';
+  document.querySelectorAll('style').forEach(n=>doc.head.appendChild(n.cloneNode(true)));
+  const th=document.documentElement.dataset.theme;if(th)doc.documentElement.dataset.theme=th;
+  doc.body.className='pipbody';const box=doc.createElement('aside');box.id='drawerPip';box.className='drawer';doc.body.appendChild(box);
+  dWire(box,doc);w.addEventListener('pagehide',()=>{pipWin=null;});
+  if($('drawer').hidden===false)openDrawer(false);
+  renderDrawer(true);toast('Districts popped out');
+}
+dWire($('drawer'),document);
+$('dBtn').onclick=()=>openDrawer(true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('drawer').hidden&&!$('veil').classList.contains('on'))openDrawer(false);},true);
+function undo(){if(!hist.length)return;S=JSON.parse(hist.pop());save();render();toast('Undone');}
+$('bUndo').onclick=undo;$('bSuggest').onclick=suggest;$('bDiscord').onclick=discord;$('bShare').onclick=doShare;$('bSaveCopy').onclick=saveCopy;
+$('bTheme').onclick=()=>{const r=document.documentElement,cur=r.dataset.theme||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');r.dataset.theme=cur==='light'?'dark':'light';try{localStorage.setItem(KEY+'.theme',r.dataset.theme);}catch(e){}};
+try{const th=localStorage.getItem(KEY+'.theme');if(th)document.documentElement.dataset.theme=th;}catch(e){}
+render();
+})();
+</script></body></html>

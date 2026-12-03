@@ -1,0 +1,1996 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vespera War Clock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Version 1.3 | 2026-12-02 | Change: player account names taken out of the version notes (asked 12/02). Version 1.2 | 2026-11-30 | Change: Who's working with who panel (our read, not proof). The reader logs evidence from what is on screen: a family attacking another family's district (fighting), two families in Top Attackers on a third family's district (maybe together), a family in Top Defenders on someone else's district (strong tie), a district changing hands right after its garrison read 0 (possible handover) or with a garrison up (a capture), and similar family names (sister family rule). Manual entries for what you see in chat. Shows pairs with a score, families on our side or theirs showing ties across the line, and which way the not-yet-placed families lean. Added Morbidly A Beast, MiniMorbidly, MafiaParasites and O MXRCY (sides not stated) from the 11/30 profiles. Version 1.1 change: stated 11/29: NWO, RED HORSES PH and the PH alt families are to be evicted too, the enemy families will hand districts to The New World Order to keep it in Tier 7, and DonCorleone is reported coming to help it. Eviction panel now shows every enemy family, The New World Order's room left under the 15 cap, the feed pool (districts the other enemy families could hand it) and our side's open slots without starting a new turf (families under 10 stay at 9; families already at 10 or more can go to 15; our read). DonCorleone added as an enemy (name as seen in Sterling Cross on 11/13; confirm the in-game name). Board data carries over from v1.0. Version 1.0 change: Vespera (Tier 7) War Clock, forked from the Tier 8 clock line (Exiles War Clock v4.0 as carried in Vespera War Clock v2.3, which adds the SEASON, district panel and FORTIFY reader) on request for the war to evict The New World Order. Our family is Voidwalkers; friendly (hands off, editable): Eternal Problem, Peckers, Night Raid, GOdFather, MOB TIES, Roses, Underworld I, Underworld II; enemies (stated 11/29): The New World Order (main target, 12 districts and a turf), NWO (its alt family), RED HORSES PH, MW3. Board loads the 11/29 Vespera map read from 4 screenshots (95 districts; 75 and 78 names and 76 holder not read), all 28 enemy districts as targets with The New World Order first, Hilltop Hamlet (3) as ours. Eviction line in the race panel counts every enemy family's districts. Monuments 19, 45, 70, 74, 94 at 76 points (Tier 7 base 70 plus 9%, our read); blanks count as 70. TOP FAMILIES 11/29: Roses 1,095, Underworld II 931, Underworld I 920. Reader matches VESPERA. Garrison cap in Tier 7 is 250. */
+/* Layout: ops board. Race panel, orders bar, then Voidwalkers and Others columns side by side (stacked on phones). */
+:root{
+  --bg:#0e1215; --panel:#151b20; --panel2:#1b232a; --line:#27323c; --fg:#e7ecef; --muted:#8996a2;
+  --karma:#2ec4a0; --karma-dim:#123a31; --axis:#ef5257; --axis-dim:#3d1719;
+  --amber:#f2b33d; --amber-dim:#3a2c10; --open:#ffd84a; --open-ink:#1a1400;
+  --f-display:"Saira Condensed","Arial Narrow",Arial,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#eef1f3; --panel:#ffffff; --panel2:#f5f7f9; --line:#d3dae0; --fg:#10171d; --muted:#56636e;
+  --karma:#0b8466; --karma-dim:#d8f1ea; --axis:#c4282e; --axis-dim:#fbe1e2;
+  --amber:#9a6500; --amber-dim:#fbefd4; --open:#ffd21f; --open-ink:#1a1400; color-scheme:light;}}
+:root[data-theme="light"]{
+  --bg:#eef1f3; --panel:#ffffff; --panel2:#f5f7f9; --line:#d3dae0; --fg:#10171d; --muted:#56636e;
+  --karma:#0b8466; --karma-dim:#d8f1ea; --axis:#c4282e; --axis-dim:#fbe1e2;
+  --amber:#9a6500; --amber-dim:#fbefd4; --open:#ffd21f; --open-ink:#1a1400; color-scheme:light;}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:14px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 40px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px}
+h1{font-family:var(--f-display);font-weight:700;font-size:30px;letter-spacing:.02em;margin:0;line-height:1;text-transform:uppercase;text-wrap:balance}
+.sub{color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin-top:4px}
+.now{font-family:var(--f-mono);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+
+.race{display:grid;grid-template-columns:1.4fr 1fr 1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--panel)}
+@media (max-width:900px){.race{grid-template-columns:1fr}}
+.rc{padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0;border-right:1px solid var(--line)}
+.rc:last-child{border-right:0}
+@media (max-width:900px){.rc{border-right:0;border-bottom:1px solid var(--line)}.rc:last-child{border-bottom:0}}
+.rc h3{margin:0;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.tif{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:baseline}
+.tif .who{font-family:var(--f-display);font-weight:700;font-size:15px;letter-spacing:.1em;text-transform:uppercase}
+.tif .who.k{color:var(--karma)} .tif .who.a{color:var(--axis)}
+.tif .v{font-family:var(--f-mono);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.earn{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:1px 7px;border-radius:3px;margin-left:6px;vertical-align:middle}
+.earn.k{background:var(--karma-dim);color:var(--karma)} .earn.a{background:var(--axis-dim);color:var(--axis)}
+.big2{font-family:var(--f-mono);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.rl{font-size:13px}
+.rl b{font-weight:600}
+.warn{color:var(--amber);font-weight:600}
+.bad{color:var(--axis);font-weight:600}
+.good{color:var(--karma);font-weight:600}
+.asof{font-size:11.5px;color:var(--muted)}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.orders{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label,.lab{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.field input,.field select{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:7px 9px;min-width:0}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:7px 11px;font-weight:600;font-size:13px}
+.btn:hover{border-color:var(--muted)}
+.btn.k{border-color:var(--karma);color:var(--karma)} .btn.a{border-color:var(--axis);color:var(--axis)}
+.btn.on{background:var(--amber-dim);border-color:var(--amber);color:var(--amber)}
+.toggles{display:flex;flex-wrap:wrap;gap:8px}
+.updgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+
+.next{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.chip{flex:0 0 auto;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:4px;padding:5px 9px;background:var(--panel);font-size:13px;white-space:nowrap}
+.chip .dot{width:8px;height:8px;border-radius:50%}
+.chip.a .dot{background:var(--axis)} .chip.k .dot{background:var(--karma)}
+.chip.hot{border-color:var(--open)}
+.empty{color:var(--muted);font-size:13px}
+
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+@media (max-width:820px){.cols{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.colhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 12px;border-radius:6px;border:1px solid var(--line);flex-wrap:wrap}
+.colhead h2{margin:0;font-family:var(--f-display);font-size:22px;letter-spacing:.08em;text-transform:uppercase;line-height:1}
+.colhead.k{background:var(--karma-dim);border-color:var(--karma)} .colhead.k h2{color:var(--karma)}
+.colhead.a{background:var(--axis-dim);border-color:var(--axis)} .colhead.a h2{color:var(--axis)}
+.colhead .role{font-size:12px;color:var(--muted);text-align:right}
+.colhead .role b{color:var(--fg);font-weight:600}
+
+.d{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;border-left-width:4px}
+.d.side-karma{border-left-color:var(--karma)} .d.side-axis{border-left-color:var(--axis)}
+.d-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.d-name{font-family:var(--f-display);font-weight:600;font-size:19px;letter-spacing:.02em;line-height:1.1;min-width:0;overflow-wrap:anywhere}
+.d-name .num{font-family:var(--f-mono);font-size:12px;color:var(--muted);margin-right:6px;font-weight:500}
+.tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pts{font-family:var(--f-mono);font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:3px;padding:1px 6px;white-space:nowrap}
+.prio{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--axis);border:1px solid var(--axis);border-radius:3px;padding:1px 6px;white-space:nowrap}
+.tgt{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:1px 6px}
+.hold{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:3px 6px;font-size:12px;max-width:100%}
+.d-time{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.clock{display:inline-flex;align-items:center;gap:6px;border-radius:5px;border:1px solid var(--line);background:var(--panel2);padding:6px 10px;font-weight:700;font-size:13px}
+.clock svg{width:18px;height:18px}
+.t{font-family:var(--f-mono);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;min-width:5ch}
+.lbl{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.d-act{display:flex;flex-wrap:wrap;gap:6px}
+.d-act .btn{padding:5px 9px;font-size:12px}
+.note{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:6px 8px;font-size:13px;width:100%}
+.setbox{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.setbox input{width:7ch;background:var(--panel2);border:1px solid var(--amber);border-radius:4px;padding:5px 7px;font-family:var(--f-mono)}
+
+.side-axis.st-prot .lbl{color:var(--axis)}
+.side-karma.st-prot .lbl{color:var(--karma)}
+.st-soon,.st-prep{background:var(--amber-dim);border-color:var(--amber)}
+.st-soon .t,.st-prep .t,.st-soon .lbl,.st-prep .lbl{color:var(--amber)}
+.st-open,.st-garrison{background:color-mix(in srgb,var(--open) 62%,var(--panel));border-color:var(--open)}
+.st-open.fl,.st-garrison.fl{animation:flash 1s ease-in-out infinite}
+.st-unguarded .t{color:var(--muted);font-size:18px} .st-unguarded .lbl{color:var(--muted)}
+.st-open .t,.st-garrison .t,.st-open .lbl,.st-garrison .lbl,.st-open .d-name,.st-garrison .d-name,.st-open .num,.st-garrison .num{color:var(--open-ink)}
+.st-open .pts,.st-garrison .pts,.st-open .tgt,.st-garrison .tgt,.st-open .prio,.st-garrison .prio{border-color:var(--open-ink);color:var(--open-ink)}
+.st-open .btn,.st-garrison .btn,.st-open .clock,.st-garrison .clock,.st-open .note,.st-garrison .note,.st-open .hold,.st-garrison .hold{background:rgba(255,255,255,.55);color:#1a1400;border-color:rgba(0,0,0,.35)}
+.st-held .t,.st-secure .t{color:var(--muted);font-size:18px}
+.st-secure .lbl{color:var(--karma)}
+@keyframes flash{0%,100%{background:var(--open)}50%{background:color-mix(in srgb,var(--open) 35%,var(--panel))}}
+@media (prefers-reduced-motion: reduce){.st-open.fl,.st-garrison.fl{animation:none;background:var(--open);outline:3px dashed var(--open-ink);outline-offset:-6px}}
+
+details.panel summary{cursor:pointer;font-weight:600}
+details.panel[open] summary{margin-bottom:10px}
+textarea.box{width:100%;min-height:120px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:8px;font-family:var(--f-mono);font-size:12px}
+.log{display:flex;flex-direction:column;gap:3px;font-size:12.5px;max-height:240px;overflow:auto}
+.log div{display:flex;gap:10px}
+.log .mono{color:var(--muted)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:5px;font-weight:600;font-size:13px;z-index:20}
+.help{color:var(--muted);font-size:12.5px;max-width:75ch}
+.addrow{display:grid;grid-template-columns:70px 2fr 80px 120px auto;gap:8px;align-items:end}
+.fullview{display:flex;flex-direction:column;gap:14px}
+[hidden]{display:none!important}
+
+/* quick view */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.quick{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow:auto;border-bottom:2px solid var(--line);resize:vertical;min-height:60px}
+.quick.sized{max-height:none}
+.quick.collapsed{resize:none;height:auto!important;max-height:none}
+.quick.collapsed [data-qmain],.quick.collapsed [data-qspot],.quick.collapsed .qwatch{display:none}
+.qfix{display:flex;flex-wrap:wrap;gap:5px;border-top:1px dashed var(--line);padding-top:6px;margin-top:2px}
+.qfix button{flex:1 1 0;padding:7px 6px;font-size:11.5px;font-weight:700;border:1px solid var(--line);border-radius:4px;background:var(--panel2)}
+.qfix button.rm{border-color:var(--axis);color:var(--axis)} .qfix button.rm.armed{background:var(--axis);color:#fff}
+.qc.fixing{outline:2px dashed var(--amber);outline-offset:1px}
+.qnote{font-size:12px;color:var(--muted)}
+.quick.pip{position:static;max-height:none;border-bottom:0;padding-block:4px}
+.qbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px;font-weight:600}
+.qbar b{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-size:15px}
+.qk{color:var(--karma)} .qa{color:var(--axis)}
+.qdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--karma);margin-left:5px;vertical-align:middle}
+.qbtns{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.qbtns button{padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:4px;background:var(--panel2)}
+.qtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.qt{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--panel);display:flex;flex-direction:column;gap:4px;min-width:0}
+.qt.side-karma{border-left-color:var(--karma)} .qt.side-axis{border-left-color:var(--axis)}
+.qn{font-family:var(--f-display);font-weight:600;font-size:16px;line-height:1.1;overflow-wrap:anywhere}
+.qtime{font-family:var(--f-mono);font-size:32px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.ql{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.qb{display:flex;flex-wrap:wrap;gap:5px}
+.qb .qsm{flex:1 1 0}
+.qbig{flex:1 1 100%;padding:9px 8px;font-weight:700;font-size:13px;border-radius:4px;border:1px solid;background:var(--panel2)}
+.qbig.k{border-color:var(--karma);color:var(--karma)} .qbig.a{border-color:var(--axis);color:var(--axis)}
+.qsm{padding:9px 8px;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:4px;background:var(--panel2)}
+.qt.st-soon,.qt.st-prep{background:var(--amber-dim);border-color:var(--amber)}
+.qt.st-soon .qtime,.qt.st-prep .qtime,.qt.st-soon .ql,.qt.st-prep .ql{color:var(--amber)}
+.qt.side-axis.st-prot .ql{color:var(--axis)} .qt.side-karma.st-prot .ql{color:var(--karma)}
+.qt.st-open .qtime,.qt.st-garrison .qtime,.qt.st-open .qn,.qt.st-garrison .qn,.qt.st-open .ql,.qt.st-garrison .ql{color:var(--open-ink)}
+.qt.st-open .qbig,.qt.st-garrison .qbig,.qt.st-open .qsm,.qt.st-garrison .qsm{background:rgba(255,255,255,.6);color:#1a1400;border-color:rgba(0,0,0,.4)}
+.qrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.qrow .lab{flex:0 0 100%}
+.qc{padding:7px 10px;border-radius:4px;border:1px solid;background:var(--panel);font-size:13px;font-weight:600}
+.qc.a{border-color:var(--axis)} .qc.k{border-color:var(--karma)}
+.qc small{color:var(--muted);font-weight:500;margin-left:4px}
+.qempty{color:var(--muted);font-size:13px;padding:4px 0}
+.qspot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px dashed var(--axis);border-radius:6px;padding:8px 10px;background:var(--axis-dim)}
+.qspot .lab{flex:0 0 100%;color:var(--axis);font-weight:700}
+.qspot input{flex:1 1 180px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 9px;font-size:14px}
+.qspot button{padding:8px 12px;font-weight:700;font-size:13px;border-radius:4px;border:1px solid var(--axis);color:var(--axis);background:var(--panel)}
+.qwatch{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.qwatch>.lab{grid-column:1/-1;color:var(--axis);font-weight:700}
+.qw{border:2px solid var(--axis);border-radius:6px;padding:8px 10px;background:var(--panel);display:flex;flex-direction:column;gap:4px;min-width:0}
+.qw.ours{border-color:var(--open);background:color-mix(in srgb,var(--open) 62%,var(--panel))}
+.qw.ours.fl{animation:flash 1s ease-in-out infinite}
+.qw.ours .qn,.qw.ours .ql{color:var(--open-ink)}
+.qw.ours .qbig,.qw.ours .qsm{background:rgba(255,255,255,.6);color:#1a1400;border-color:rgba(0,0,0,.4)}
+@media (prefers-reduced-motion: reduce){.qw.ours.fl{animation:none;background:var(--open)}}
+
+/* districts drawer */
+.dbtn{position:fixed;right:env(safe-area-inset-right,0px);top:50%;transform:translateY(-50%);z-index:25;writing-mode:vertical-rl;padding:14px 8px;border:1px solid var(--line);border-right:0;border-radius:6px 0 0 6px;background:var(--panel);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px;box-shadow:-2px 0 8px rgba(0,0,0,.2)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(360px,100vw);z-index:30;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;box-shadow:-6px 0 18px rgba(0,0,0,.3);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-right:env(safe-area-inset-right,0px)}
+.dhead{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.dhead .row1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dhead h2{margin:0;font-family:var(--f-display);font-size:20px;letter-spacing:.06em;text-transform:uppercase}
+.dhead input{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:8px 9px;font-size:14px;width:100%}
+.dfilt{display:flex;gap:6px;flex-wrap:wrap}
+.dfilt button{padding:5px 9px;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:4px;background:var(--panel2)}
+.dfilt button.on{border-color:var(--amber);color:var(--amber);background:var(--amber-dim)}
+.dlist{flex:1;overflow-y:auto;padding:6px 8px 16px}
+.drow{display:grid;grid-template-columns:42px 1fr auto;gap:2px 8px;align-items:center;padding:7px 6px;border-bottom:1px solid var(--line);border-radius:4px}
+.drow:hover{background:var(--panel2)}
+.dnum{font-family:var(--f-mono);font-weight:700;font-size:13px;text-align:center;border:1px solid var(--line);border-radius:3px;padding:2px 0;background:var(--panel2);grid-row:span 2}
+.dname{font-weight:600;font-size:14px;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.dsub{font-size:11.5px;color:var(--muted);grid-column:2}
+.dsub.k{color:var(--karma);font-weight:700} .dsub.c{color:var(--axis);font-weight:700}
+.dfight{grid-row:span 2;padding:5px 8px;font-size:11px;font-weight:700;border:1px solid var(--axis);color:var(--axis);background:var(--panel);border-radius:4px}
+.dnote{font-size:11.5px;color:var(--muted);padding:0 14px 8px}
+
+/* game reader */
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.rhead h3{margin:0;font-family:var(--f-display);font-size:20px;letter-spacing:.06em;text-transform:uppercase}
+.rstate{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:3px;border:1px solid var(--line)}
+.rstate.on{color:var(--karma);border-color:var(--karma);background:var(--karma-dim)} .rstate.off{color:var(--muted)}
+.reader{display:flex;flex-direction:column;gap:10px}
+.rstatus{font-family:var(--f-mono);font-size:12.5px;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:8px 10px;overflow-wrap:anywhere}
+#rCalBox canvas{max-width:100%;border:1px solid var(--line);border-radius:4px;touch-action:none;cursor:move;display:block}
+#rCalBox .btn.on{background:var(--amber-dim);border-color:var(--amber);color:var(--amber)}
+.rdot{display:inline-flex;align-items:center;gap:5px;font-size:12px}
+.rdot::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.rdot.on::before{background:var(--karma)}
+.qchg{display:flex;flex-direction:column;gap:6px;border:2px solid var(--amber);border-radius:6px;padding:8px 10px;background:var(--amber-dim)}
+.qchg .lab{color:var(--amber);font-weight:700}
+.qcrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}
+.qcrow span{flex:1 1 220px;min-width:0}
+.qcrow button,.qchg>button{padding:7px 11px;font-weight:700;font-size:12px;border-radius:4px;border:1px solid var(--line);background:var(--panel)}
+.qcrow button[data-q="pc-ok"],.qchg>button{border-color:var(--karma);color:var(--karma)}
+.qw .qatt{font-size:12px;color:var(--fg)}
+.qrec{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:10px 12px}
+.qr-now{display:flex;flex-direction:column;gap:2px;border-left:5px solid var(--muted);padding-left:10px}
+.qr-now b{font-family:var(--f-display);font-size:21px;font-weight:700;line-height:1.15;letter-spacing:.01em}
+.qr-now span:last-child{font-size:13px;color:var(--muted)}
+.qr-now.qr-hot{border-left-color:var(--open)} .qr-now.qr-hot b{color:var(--fg)}
+.qr-now.qr-warn{border-left-color:var(--amber)} .qr-now.qr-warn b{color:var(--amber)}
+.qr-now.qr-calm{border-left-color:var(--karma)} .qr-now.qr-calm b{color:var(--karma)}
+.qr-now.qr-mid{border-left-color:var(--axis)}
+.qr-then{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px}
+.qr-then div::before{content:"Then: ";color:var(--muted);font-weight:500}
+.qr-then .qr-warn b{color:var(--amber)}
+.qr-goal{font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);padding-top:6px}
+@media (max-width:560px){.addrow{grid-template-columns:1fr 1fr}}
+/* v4.0 */
+.tlist{display:flex;flex-direction:column;gap:2px}
+.trow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:baseline;font-size:14px}
+.trow .tn{font-weight:600;overflow-wrap:anywhere} .trow .tv{font-size:17px;font-weight:700}
+.trow.us .tn,.trow.us .tv{color:var(--karma)} .trow.fr{opacity:.7} .trow small{color:var(--muted);font-weight:500}
+.urows{display:flex;flex-direction:column;gap:5px;margin-bottom:8px}
+.urow{display:grid;grid-template-columns:minmax(120px,1.2fr) 1fr 110px;gap:8px;align-items:center}
+.urow input{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:6px 8px;min-width:0}
+.urow.uhead{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+@media (max-width:560px){.urow{grid-template-columns:1fr 1fr 80px}}
+.qlist{display:flex;flex-direction:column;gap:4px}
+.qli{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;border:1px solid var(--line);border-left:4px solid var(--line);border-radius:4px;padding:5px 8px;background:var(--panel);font-size:13px}
+.qli.side-karma{border-left-color:var(--karma)} .qli.side-axis{border-left-color:var(--axis)}
+.qli .qlt{font-family:var(--f-mono);font-weight:700;font-variant-numeric:tabular-nums}
+.qli .qlb{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.qli .qlb button{padding:5px 8px;font-size:11.5px;font-weight:700;border:1px solid var(--line);border-radius:4px;background:var(--panel2)}
+.qli.st-open,.qli.st-garrison{background:color-mix(in srgb,var(--open) 30%,var(--panel));border-color:var(--open)}
+.qli small{color:var(--muted);font-weight:500}
+@media (max-width:560px){.qli{grid-template-columns:1fr auto}.qli .qlb{grid-column:1/-1;justify-content:flex-start}}
+/* v3.3 */
+.qr-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:700px){.qr-two{grid-template-columns:1fr}}
+.qr-now .mvwhy{font-size:12.5px;color:var(--muted)}
+.qr-now .mvwho{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ddbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.ddbar input,.ddbar select{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.lockst{font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:3px}
+.lockst.on{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.lockst.off{background:var(--amber-dim);color:var(--amber);border:1px solid var(--amber)}
+.ddwrap{overflow:auto;max-height:540px;border:1px solid var(--line);border-radius:6px}
+table.dd,table.bt{border-collapse:collapse;width:100%;font-size:13px}
+table.dd{min-width:900px}
+table.dd th,table.dd td,table.bt th,table.bt td{padding:4px 7px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+table.dd th,table.bt th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+table.dd th{position:sticky;top:0;background:var(--panel);z-index:1}
+table.dd input,table.dd select{background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:3px 5px;width:100%;min-width:0}
+table.dd input:disabled,table.dd select:disabled{background:transparent;border-color:transparent;opacity:1;color:var(--fg);-webkit-text-fill-color:var(--fg)}
+table.dd td.n{width:42px;font-family:var(--f-mono)} table.dd td.hd{white-space:nowrap}
+table.dd .w60{width:70px} table.dd .w90{width:100px} table.dd .w170{width:180px}
+.hk{color:var(--karma);font-weight:600} .hc{color:var(--axis);font-weight:600} .hs{color:var(--muted)}
+.btwrap{overflow-x:auto}
+table.bt td.c{font-family:var(--f-mono);white-space:nowrap}
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:3px;margin:1px 3px 1px 0;background:var(--panel2);border:1px solid var(--line)}
+.pill.k{border-color:var(--karma);color:var(--karma)} .pill.a{border-color:var(--axis);color:var(--axis)} .pill.w{border-color:var(--amber);color:var(--amber)}
+.bgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.bgrid{grid-template-columns:1fr}}
+.bgrid h4{margin:0 0 6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.klist{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.klist .kr{display:flex;gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding:3px 0}
+.klist .kr .kv{margin-left:auto;font-family:var(--f-mono);color:var(--muted);white-space:nowrap}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Vespera War Clock</h1>
+      <div class="sub">Tier 7 Vespera · 95 districts · evict The New World Order · 20:00 capture protection</div>
+    </div>
+    <div class="now" id="now">--:--:--</div>
+  </header>
+
+  <section class="quick" id="quick" aria-label="Quick view"><div data-qtop></div><div class="qspot" data-qspot></div><div data-qmain></div></section>
+
+  <div class="fullview" id="fullView">
+
+  <section class="race" aria-label="Race for first">
+    <div class="rc">
+      <h3>Time in first: most at season end (with a turf) takes the border</h3>
+      <div class="tlist" id="raceTimes"></div>
+      <div class="rl" id="gapTxt"></div>
+      <div class="asof" id="asofTxt"></div>
+    </div>
+    <div class="rc">
+      <h3>Path to the border</h3>
+      <div class="big2" id="needTxt">--</div>
+      <div class="rl" id="needSub"></div>
+      <div class="rl" id="passTxt"></div>
+      <div class="rl" id="clinchTxt"></div>
+    </div>
+    <div class="rc">
+      <h3>Score and season</h3>
+      <div class="rl" id="scoreList"></div>
+      <div class="rl" id="leadTxt"></div>
+      <div class="rl" id="turfTxt"></div>
+      <div class="rl">Season ends in <b class="mono" id="endTxt">-</b></div>
+      <div class="asof">First place goes to the highest territory score among families with a turf; the family with the most time in first at season end wins the border. Members need 7+ days in Voidwalkers at season end.</div>
+    </div>
+  </section>
+
+  <details class="panel" id="tiesPanel" open>
+    <summary>Who's working with who (our read, not proof)</summary>
+    <div class="help" style="max-width:none">Built from what the game reader sees while you open district panels: who attacks whose districts, who shows up together in Top Attackers, who defends someone else's district, and districts that change hands right after their garrison read 0. Open the SIEGE tab on fights to feed it. Players can switch sides, so it only counts the window you pick.</div>
+    <div class="ddbar" style="margin:8px 0">
+      <select id="tieA" aria-label="First family"></select>
+      <select id="tieB" aria-label="Second family"></select>
+      <button class="btn" id="tieTog">Seen working together</button>
+      <button class="btn" id="tieFight">Seen fighting</button>
+      <span style="margin-left:auto"></span>
+      <select id="tieWin" aria-label="Window"><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="72">Last 3 days</option><option value="0">Everything</option></select>
+      <button class="btn" id="tieClear">Clear evidence</button>
+    </div>
+    <div id="tiesBody"></div>
+  </details>
+
+  <details class="panel" id="bonPanel" open>
+    <summary>Bonuses, defense and key districts</summary>
+    <div id="bonBody"></div>
+  </details>
+
+  <details class="panel" id="ddPanel">
+    <summary>District data: points and bonuses <span class="lockst on" id="ddLockTag">Locked</span></summary>
+    <div class="ddbar">
+      <button class="btn" id="ddLock">Unlock to edit</button>
+      <input id="ddFind" placeholder="Find number or name" autocomplete="off" style="min-width:170px">
+      <select id="ddShow"><option value="all">All 95</option><option value="ours">Voidwalkers</option><option value="rage">Top rival</option><option value="miss">Missing points</option><option value="has">Has data</option></select>
+      <span class="help" id="ddCount"></span>
+    </div>
+    <p class="help">From each district panel: hover the TIER 7 badge for the points (Territory score), and read the District bonus, Stipend, Gold Bars, District strength and Connected districts (hover the green DEFENSE % by the garrison: each connected district adds 2% defense to that garrison) on the Overview tab. Locked means nothing here can change by accident, board codes included. Unlock, type, and it saves as you go; it locks again after 5 minutes without an edit. Points left blank count as 70 (Tier 7 base), or 76 for a monument, in the advice.</p>
+    <div class="ddwrap"><table class="dd"><thead><tr><th>#</th><th>District</th><th>Holder</th><th>Points</th><th>Bonus</th><th>%</th><th>Monument</th><th>Strength</th><th>Stipend</th><th>Gold</th><th>Connected</th><th>Tags</th></tr></thead><tbody id="ddBody"></tbody></table></div>
+  </details>
+
+  <details class="panel" id="upd">
+    <summary>Update the race from the game (SEASON and TOP FAMILIES screens)</summary>
+    <div class="urows" id="uRows"></div>
+    <datalist id="famList"></datalist>
+    <div class="updgrid">
+      <div class="field"><label for="uLead">Who is #1 right now</label><select id="uLead"></select></div>
+      <div class="field"><label for="uE">Season ends in</label><input id="uE" placeholder="25d 08h 10m 00s"></div>
+      <button class="btn" id="uSave">Save reading</button>
+    </div>
+    <p class="help">Leave a box empty to keep what the board has. Scores move on their own when districts change hands on the board; type the TOP FAMILIES numbers here to correct them.</p>
+  </details>
+
+  <section class="panel reader" id="readerPanel" aria-label="Game reader">
+    <div class="rhead"><h3>Game reader</h3><span id="rState" class="rstate off">Off</span></div>
+    <p class="help">Watches your Roblox window and reads what is on screen: district panels (name, holder, protection, garrison), the Siege tab, the TOP FAMILIES bar and the map. It never clicks or types in the game. Use the board file from G: in Chrome or Edge, keep Roblox windowed, and pick the Roblox window when asked. Holder changes apply on their own and show in the log; Undo puts the board back.</p>
+    <div class="btnrow">
+      <button class="btn k" id="rStart">Start monitoring</button>
+      <button class="btn" id="rStop" hidden>Stop</button>
+      <button class="btn" id="rMap">Read map now</button>
+      <button class="btn" id="rCal">Calibrate</button>
+      <label class="btn" for="rFile">Read a screenshot</label><input type="file" id="rFile" accept="image/*" hidden>
+    </div>
+    <div class="updgrid">
+      <div class="field"><label for="rInt">Scan every (seconds)</label><input id="rInt" type="number" min="1" max="30"></div>
+      <div class="field"><label for="rMapEvery">Read the map every (minutes, 0 = only when I press)</label><input id="rMapEvery" type="number" min="0" max="30"></div>
+    </div>
+    <div class="rstatus" id="rStatus" aria-live="polite">Not running. You can also paste a screenshot (Ctrl+V) to read it.</div>
+    <div class="mapscan" id="rScan">
+      <div class="rhead" style="margin-top:6px"><h3 style="font-size:14px">Map scan</h3><span class="help" id="rScanState"></span></div>
+      <p class="help">The city does not fit one screen, so the board reads it in views. Zoom all the way out with MAP TEXT SIZE at 100% or 125%. View 1: the top of the city. View 2: pan so the rest shows (at 125% in a large borderless window, pan down; at 100%, pan right). With Auto on, the board reads each view on its own about 2 seconds after the map stops moving; or press Capture this view. It keeps adding to the same scan until you press New scan, and lists any districts still missing so you can pan to them.</p>
+      <div class="btnrow">
+        <button class="btn k" id="rCap">Capture this view</button>
+        <button class="btn" id="rNewScan">New scan</button>
+        <label class="btn" style="gap:6px"><input type="checkbox" id="rAutoMap"> Auto read when the map stops</label>
+      </div>
+      <div class="help" id="rCoverage"></div>
+    </div>
+    <div id="rCalBox" hidden>
+      <div class="btnrow" style="margin-bottom:8px"><button class="btn on" data-cal="h">Panel header (amber)</button><button class="btn" data-cal="b">Panel body (green)</button><button class="btn" data-cal="t">Top families bar (red)</button><button class="btn" data-cal="m">Map area (blue)</button><button class="btn" data-cal="reset">Reset boxes</button><button class="btn k" data-cal="done">Done</button></div>
+      <p class="help">Open a district panel first. Drag a box to move it, drag its corner square to resize. Header: the district name down to the HELD BY line. Body: the left column (PROTECTED, garrison, and the attackers list on the Siege tab). Map area: with the map open, cover the map itself, below the TOP FAMILIES bar.</p>
+      <canvas id="rCanvas"></canvas>
+    </div>
+  </section>
+
+  <section class="panel orders" aria-label="Orders">
+    <div class="field"><label for="goalSel">Goal</label><select id="goalSel"><option value="retake">Take first</option><option value="hold">Hold first</option><option value="evict">Pressure the leader</option></select></div>
+    <div class="field"><label for="leadAtk">Attack lead</label><input id="leadAtk" placeholder="Who calls the attacks"></div>
+    <div class="field"><label for="leadDef">Defense lead</label><input id="leadDef" placeholder="Who calls the garrisons"></div>
+    <div class="field"><span class="lab">Copy for Discord</span>
+      <div class="btnrow">
+        <button class="btn a" id="cpAtk">Attack orders</button>
+        <button class="btn k" id="cpDef">Defense orders</button>
+        <button class="btn" id="cpAll">Full board</button>
+      </div>
+    </div>
+    <div class="field"><span class="lab">Options</span>
+      <div class="toggles">
+        <button class="btn" id="tgSound" aria-pressed="false">Sound</button>
+        <button class="btn" id="tgAuto" aria-pressed="false">Start clock on capture</button>
+        <button class="btn" id="tgWake" aria-pressed="false">Keep screen on</button>
+        <button class="btn" id="tgCalm" aria-pressed="false">Calm mode: off</button>
+      </div>
+    </div>
+    <div class="field"><label for="friendsIn">Hands off (friendly families, comma separated)</label><input id="friendsIn" placeholder="Eclipse, Dawn, Twilight"></div>
+  </section>
+
+  <section aria-label="Next up">
+    <div class="lab" style="margin-bottom:6px">Next up</div>
+    <div class="next" id="next"></div>
+  </section>
+
+  <section class="cols">
+    <div class="col">
+      <div class="colhead k"><h2>Voidwalkers</h2><div class="role">Defense: <b id="defName">unassigned</b><br><span id="kCount"></span></div></div>
+      <div id="listK" class="col"></div>
+    </div>
+    <div class="col">
+      <div class="colhead a"><h2>Rivals and others</h2><div class="role">Attack: <b id="atkName">unassigned</b><br><span id="aCount"></span></div></div>
+      <div id="listA" class="col"></div>
+    </div>
+  </section>
+
+  <details class="panel" id="howto">
+    <summary>How to run it</summary>
+    <div class="help">
+      <p><b>Quick view (top of the page):</b> every running clock is a big tile, most urgent first. One tap does the job: <b>We took it</b>, <b>Lost it</b>, <b>Garrisoned</b>, <b>-30</b>, <b>-60</b>. Districts with no clock sit below as buttons: tap one the moment it changes hands and its 20:00 starts. Tapped the wrong one? Press <b>Undo</b>. <b>Quick only</b> hides everything else.</p>
+      <p><b>Game reader:</b> open this file from G: in Chrome or Edge, press Start monitoring in the Game reader box and pick the Roblox window. Open SEASON, City Reign, Vespera any time and it updates every family's time in first, who is earning and the season countdown. Open any district and it reads the name, holder and protection time (it checks twice before trusting a reading). Open the Siege tab and it logs who is attacking. On the map it reads the TOP FAMILIES scores and switches the race clock when #1 changes. For the whole city, zoom out and hold still on view 1, then pan to view 2; Map scan lists anything still missing, so pan to those and hold still again. To check what we hold, press MY FAMILY on the game's map: the board takes every district shown as ours and, once it has seen as many as YOUR FAMILY HOLDS says, moves anything else it had as ours to theirs. Changes apply on their own; Undo puts them back. Keep MAP TEXT SIZE at 100% or more: smaller text reads worse.</p>
+      <p><b>Fix:</b> press Fix at the top, then tap any district tile or button: Ours, Theirs, Clear clock, or Remove (press twice). <b>Collapse</b> shrinks the quick view to one line so you can see the rest of the board; it collapses on its own while the Pop out is open. Drag the bottom edge of the quick view to make it taller or shorter.</p>
+      <p><b>Spot a fight:</b> when a district is under attack (red X on the map, or Siege Standings), type its number in the red box and press Enter. It shows under Live fights and the moves say Defend (ours), Join (a rival's district) or Snipe. Then tap what happened.</p>
+      <p><b>Pop out:</b> opens the quick view in a small window that stays on top of the game. Works in Chrome or Edge on a computer with the board file from G: opened in the browser. Run Roblox windowed or borderless so the small window shows over it.</p>
+      <p><b>Free-for-all.</b> Every minute a family sits first with a turf adds to its time in first, and the most time at season end wins. Taking from the family that leads on score moves the gap twice. Hands-off families (Options) never show as targets.</p>
+      <p><b>They take a district:</b> press <b>Others took it</b> on the Voidwalkers card and pick who took it. The 20:00 clock starts. At 2:00 it turns amber. At 0:00 it flashes yellow and reads OPEN: hit it.</p>
+      <p><b>We take a district:</b> press <b>Voidwalkers took it</b>. Our 20:00 protection starts. Each of our districts has a garrison plan: monuments default to <b>Garrison</b>, the rest to <b>Leave empty</b> (we cannot man them all). Plan: Garrison flashes GARRISON NOW for a minute when protection ends, then stays yellow until someone presses Garrisoned. Leave empty goes quiet. Change the plan on the card.</p><p><b>Not hitting:</b> an open district we are not going after: press Not hitting and its clock clears. <b>Calm mode</b> (Options) stops all flashing.</p>
+      <p><b>Path to first</b> (Score panel) works out which families to take from: the leader's districts move the gap twice, and once the leader drops, the next family becomes the bar.</p>
+      <p><b>Late on the click:</b> use <b>-30s</b> or <b>-60s</b>, or <b>Set</b> to type the time left exactly as the game shows it (for example 17:45).</p>
+      <p><b>Orders:</b> the copy buttons build a Discord post with live timestamps that show in everyone's own time zone.</p>
+      <p><b>Two leads, two screens:</b> each copy of this board keeps its own clocks. To hand the whole board to the other lead, open Share or load board, make a code, and they paste it into theirs.</p>
+    </div>
+  </details>
+
+  <details class="panel" id="sync">
+    <summary>Share or load board</summary>
+    <div class="btnrow" style="margin-bottom:8px">
+      <button class="btn" id="mkCode">Make board code</button>
+      <button class="btn" id="ldCode">Load code from box</button>
+    </div>
+    <label class="lab" for="codeBox">Board code</label>
+    <textarea class="box" id="codeBox" placeholder="Paste a board code here, then press Load code from box"></textarea>
+  </details>
+
+  <details class="panel" id="edit">
+    <summary>Edit districts</summary>
+    <div class="addrow">
+      <div class="field"><label for="addNum">No.</label><input id="addNum" inputmode="numeric" placeholder="62"></div>
+      <div class="field"><label for="addName">District</label><input id="addName" placeholder="Name"></div>
+      <div class="field"><label for="addPts">Points</label><input id="addPts" type="number" min="0" placeholder="82"></div>
+      <div class="field"><label for="addSide">Held by</label><select id="addSide"><option value="axis">Others</option><option value="karma">Voidwalkers</option></select></div>
+      <button class="btn" id="addBtn">Add district</button>
+    </div>
+    <div class="btnrow" style="margin-top:10px">
+      <button class="btn" id="tgRemove" aria-pressed="false">Show remove buttons</button>
+      <button class="btn a" id="resetBtn">Reset all clocks</button>
+    </div>
+    <p class="help" id="resetMsg" hidden>Press Confirm reset to clear every district timer. Districts, sides and the race stay.</p>
+  </details>
+
+  <details class="panel" id="logPanel">
+    <summary>Capture log</summary>
+    <div class="log" id="log"></div>
+  </details>
+  </div>
+</div>
+<button class="dbtn" id="dBtn" aria-controls="drawer" aria-expanded="false">Districts 1 to 95</button>
+<aside class="drawer" id="drawer" hidden aria-label="Vespera districts">
+  <div class="dhead">
+    <div class="row1"><h2>Vespera</h2><button class="btn" id="dClose">Close</button></div>
+    <label class="lab" for="dSearch">Find a district</label>
+    <input id="dSearch" placeholder="Number or name" autocomplete="off">
+    <div class="dfilt" id="dFilt"><button data-f="all" class="on">All 95</button><button data-f="karma">Voidwalkers</button><button data-f="cosa">Top rival</button><button data-f="clock">Clocks running</button></div>
+  </div>
+  <div class="dnote">Tap a name to copy it for Discord, like "#37 Jade Pagoda". Fight marks a live fight on it.</div>
+  <div class="dlist" id="dList"></div>
+</aside>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+const KEY='vesperaWarClock.v1', OLDKEY='vesperaWarClock.v0';
+const DUR=20*60*1000, WARN_A=2*60*1000, WARN_K=5*60*1000, CAP=15, TURF=10;
+let COSA='The New World Order';
+let SIS=["Eternal Problem", "Peckers", "Night Raid", "GOdFather", "MOB TIES", "Roses", "Underworld I", "Underworld II"];
+const isSis=h=>SIS.some(s=>String(h||'').toLowerCase()===s.toLowerCase());
+const GOAL7=7*86400;
+const FAM=["Roses", "Underworld II", "Underworld I", "The New World Order", "NWO", "RED HORSES PH", "MW3", "MOB TIES", "Night Raid", "GOdFather", "Voidwalkers", "Eternal Problem", "Peckers", "Bingus", "Goldsteins", "Joy Mafias", "Cosa Nuova", "JUVIES","DonCorleone","Morbidly A Beast","MiniMorbidly","MafiaParasites","O MXRCY"];
+const SHORT={"The New World Order": "New World Order", "NWO": "NWO (alt)", "RED HORSES PH": "Red Horses", "Underworld I": "UW I", "Underworld II": "UW II", "Eternal Problem": "Eternal P.", "GOdFather": "Godfather", "MOB TIES": "Mob Ties", "DonCorleone": "Don Corleone", "Morbidly A Beast": "Morbidly", "MafiaParasites": "Mafia Parasites"};
+const MAP_ID='v1129';
+// [id, no., name, pts (null = not known), side, holder, target]. Targets: all 28 enemy districts on the 11/29 map, The New World Order first; ours: Hilltop Hamlet (3).
+const SEED=[
+ ['v4',4,"Shepherd's Row",null,'axis',"The New World Order",1],
+ ['v5',5,"North Lane",null,'axis',"The New World Order",1],
+ ['v19',19,"Oath Hall Fortress",null,'axis',"The New World Order",1],
+ ['v21',21,"Wicker Lane",null,'axis',"The New World Order",1],
+ ['v22',22,"Potter's Court",null,'axis',"The New World Order",1],
+ ['v25',25,"Monastery Path",null,'axis',"The New World Order",1],
+ ['v59',59,"Long Lane",null,'axis',"The New World Order",1],
+ ['v67',67,"Weaver's Yard",null,'axis',"The New World Order",1],
+ ['v68',68,"Market Loggia",null,'axis',"The New World Order",1],
+ ['v78',78,"District 78 (name not read)",null,'axis',"The New World Order",1],
+ ['v81',81,"Wagoner's Court",null,'axis',"The New World Order",1],
+ ['v83',83,"Walled Villa",null,'axis',"The New World Order",1],
+ ['v24',24,"Little Cypress Court",null,'axis',"NWO",1],
+ ['v47',47,"Basilica Corner",null,'axis',"NWO",1],
+ ['v86',86,"Grove Cottage",null,'axis',"NWO",1],
+ ['v90',90,"Seaside Stalls",null,'axis',"NWO",1],
+ ['v95',95,"Cliff Top Homes",null,'axis',"NWO",1],
+ ['v42',42,"Olive Row",null,'axis',"RED HORSES PH",1],
+ ['v54',54,"Mill Knoll",null,'axis',"RED HORSES PH",1],
+ ['v57',57,"West Field Cottages",null,'axis',"RED HORSES PH",1],
+ ['v65',65,"Stable Row",null,'axis',"RED HORSES PH",1],
+ ['v72',72,"Stall Street",null,'axis',"RED HORSES PH",1],
+ ['v73',73,"Flour Lane",null,'axis',"RED HORSES PH",1],
+ ['v75',75,"District 75 (name not read)",null,'axis',"RED HORSES PH",1],
+ ['v85',85,"Lower Citrus Terraces",null,'axis',"RED HORSES PH",1],
+ ['v82',82,"Pressmen's Row",null,'axis',"MW3",1],
+ ['v87',87,"Seawall Cottage",null,'axis',"MW3",1],
+ ['v94',94,"Cloister of Bells",null,'axis',"MW3",1],
+ ['v3',3,"Hilltop Hamlet",null,'karma','',0]];
+// Vespera, 95 districts. Names, numbers and holders from the 11/29 map (4 screenshots); 75 and 78 names and the 76 holder not read.
+const ATLAS=[[1, "West Gate Cottages", "Underworld II"], [2, "Upper Cypress Lane", "Roses"], [3, "Hilltop Hamlet", "Voidwalkers"], [4, "Shepherd's Row", "The New World Order"], [5, "North Lane", "The New World Order"], [6, "Well Street", "Underworld I"], [7, "Pilgrim Road", "Underworld II"], [8, "Monastery Gate Cottages", "Underworld I"], [9, "Hill Monastery", "GOdFather"], [10, "Novice Row", "Roses"], [11, "Rainwater Lane", "Underworld I"], [12, "Ridge Road Homes", "MOB TIES"], [13, "Lemon Grove Lane", "Underworld I"], [14, "Upper Ridge Cottages", "Underworld II"], [15, "Hay Barn Court", "MOB TIES"], [16, "Thyme Terraces", "Roses"], [17, "West Terrace Homes", "Eternal Problem"], [18, "Lower Terrace Cottage", "MOB TIES"], [19, "Oath Hall Fortress", "The New World Order"], [20, "Hill Estate", "Underworld II"], [21, "Wicker Lane", "The New World Order"], [22, "Potter's Court", "The New World Order"], [23, "Saddler's Lane", "Roses"], [24, "Little Cypress Court", "NWO"], [25, "Monastery Path", "The New World Order"], [26, "Walled Chapel", "Roses"], [27, "Monastery Foot", "Roses"], [28, "Quarry Road Homes", "Underworld I"], [29, "Stonecutters' Row", "Roses"], [30, "Quarry Terraces", "Roses"], [31, "Pergola Court", "MOB TIES"], [32, "Villa Gate Cottages", "Roses"], [33, "Villa Lane Cottages", "MOB TIES"], [34, "North Orchard", "Underworld I"], [35, "Hilltop Villa", "MOB TIES"], [36, "Orchard Gate Homes", "Underworld II"], [37, "East Ridge Homes", "Underworld I"], [38, "East Edge Cottages", "Underworld II"], [39, "West Wall Cottages", "Underworld I"], [40, "Bakehouse Corner", "Underworld II"], [41, "Courtyard Homes", "Underworld II"], [42, "Olive Row", "RED HORSES PH"], [43, "Fig Tree Court", "Underworld I"], [44, "Basilica Row", "GOdFather"], [45, "Domed Basilica", "Roses"], [46, "Dome View Cottage", "Roses"], [47, "Basilica Corner", "NWO"], [48, "Cypress Court", "Roses"], [49, "Twin Cypress Homes", "Roses"], [50, "Terrace Steps", "MOB TIES"], [51, "Walled Court", "Roses"], [52, "Aqueduct Arches", "MOB TIES"], [53, "Miller's Cottage", "MOB TIES"], [54, "Mill Knoll", "RED HORSES PH"], [55, "East Hamlet", "MOB TIES"], [56, "Shepherds' Rise", "Underworld I"], [57, "West Field Cottages", "RED HORSES PH"], [58, "Orange Grove", "Night Raid"], [59, "Long Lane", "The New World Order"], [60, "Laurel Cottage", "Night Raid"], [61, "Citrus Terraces", "GOdFather"], [62, "Archway Lane", "Underworld I"], [63, "Colonnade Promenade", "Underworld II"], [64, "Promenade End Cottage", "MOB TIES"], [65, "Stable Row", "RED HORSES PH"], [66, "Hayloft Cottage", "Underworld I"], [67, "Weaver's Yard", "The New World Order"], [68, "Market Loggia", "The New World Order"], [69, "Piazza Steps", "Underworld I"], [70, "Fountain Piazza", "Underworld II"], [71, "Campanile Lane", "Roses"], [72, "Stall Street", "RED HORSES PH"], [73, "Flour Lane", "RED HORSES PH"], [74, "Hillside Amphitheater", "Night Raid"], [75, "District 75 (name not read)", "RED HORSES PH"], [76, "East Terrace Homes", ""], [77, "Sheepfold Yard", "Underworld II"], [78, "District 78 (name not read)", "The New World Order"], [79, "Orchard Barn", "Night Raid"], [80, "Walled Orchard", "Night Raid"], [81, "Wagoner's Court", "The New World Order"], [82, "Pressmen's Row", "MW3"], [83, "Walled Villa", "The New World Order"], [84, "Shed Row", "Eternal Problem"], [85, "Lower Citrus Terraces", "RED HORSES PH"], [86, "Grove Cottage", "NWO"], [87, "Seawall Cottage", "MW3"], [88, "Seawall Market", "Night Raid"], [89, "Baker's Row", "MOB TIES"], [90, "Seaside Stalls", "NWO"], [91, "Olive Press Yard", "Underworld II"], [92, "Fisher Cottages", "Underworld II"], [93, "Pergola Lane", "Night Raid"], [94, "Cloister of Bells", "MW3"], [95, "Cliff Top Homes", "NWO"]];
+// Season 2 ends about Sat 12/12 6:00 PM Arizona (01:00 UTC 12/13), from the 11/29 SEASON screen (26d 21h 44m left). Enter a fresh SEASON reading in the clock.
+const ASOF2=Date.UTC(2026,10,30,0,0,0);
+const SEASON_END=Date.UTC(2026,11,13,1,0,0);
+const RACE2={asOf:ASOF2,lead:'cosa',kT:0,cT:0,end:SEASON_END,sK:0,sC:0,sB:0,est:true};
+const CLOCK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/></svg>';
+
+function fresh(){return{v:2,districts:SEED.map(s=>({id:s[0],num:s[1],name:s[2],pts:s[3],side:s[4],holder:s[5],target:!!s[6],end:(s[7]&&Date.now()<ASOF2+s[7]*1000)?ASOF2+s[7]*1000:null,garr:false,note:''})),leads:{atk:'',def:''},sound:true,auto:true,log:[],race:Object.assign({},RACE2),kTurf:false,mapApplied:MAP_ID};}
+function applyMap(){
+  undoStack.push({desc:'Load the 11/29 map',districts:JSON.stringify(S.districts),watch:JSON.stringify(S.watch||[])});
+  S.districts.forEach(d=>{if(!d.num)return;const a=ATLAS.find(x=>x[0]===d.num);if(!a||!a[2])return;const h=a[2],side=normN(h)==='VOIDWALKERS'?'karma':'axis';
+    if(d.side!==side||(side==='axis'&&d.holder!==h)){d.side=side;d.holder=side==='axis'?h:'';d.end=null;d.garr=false;}
+    if(side==='axis')d.target=!isSis(h);});
+  SEED.forEach(s=>{if(!S.districts.find(x=>x.num===s[1]))S.districts.push({id:s[0],num:s[1],name:s[2],pts:s[3],side:s[4],holder:s[5],target:!!s[6],end:null,garr:false,note:''});});
+  S.mapApplied=MAP_ID;
+  if(S.ffa&&S.ffa.asOf<FFA0.asOf)S.ffa=JSON.parse(JSON.stringify(FFA0));
+  setRival();
+  const now=Date.now();S.districts.forEach(d=>prev[d.id]=status(d,now));
+  addLog('Loaded the 11/29 Vespera map holders');save();if(typeof buildUpd==='function')buildUpd();render();toast('11/29 map loaded. Undo if you already had it right.');
+}
+function load(){
+  let s=null;
+  try{s=JSON.parse(localStorage.getItem(KEY));}catch(e){}
+  if(s&&Array.isArray(s.districts)&&s.race)return s;
+  const n=fresh();
+  let old=null;try{old=JSON.parse(localStorage.getItem(OLDKEY));}catch(e){}
+  if(old&&Array.isArray(old.districts)){
+    // carry v1.0 clocks and notes where the side still matches the 10/29 map
+    old.districts.forEach(o=>{const d=n.districts.find(x=>x.id===o.id);if(d&&o.side===d.side){d.end=o.end;d.garr=!!o.garr;d.note=o.note||'';}});
+    if(old.leads)n.leads=old.leads; if(typeof old.sound==='boolean')n.sound=old.sound; if(typeof old.auto==='boolean')n.auto=old.auto;
+    n.log=(old.log||[]).concat([{t:Date.now(),m:'Board updated to the 10/29 8:38 AM map'}]);
+  }
+  return n;
+}
+let S=load();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+
+let editing=null, showRemove=false, confirmRemove=null, resetArmed=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fmt(ms){ms=Math.max(0,Math.round(ms/1000));const h=Math.floor(ms/3600),m=Math.floor(ms%3600/60),s=ms%60;return h?h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'):m+':'+String(s).padStart(2,'0');}
+const p2=n=>String(n).padStart(2,'0');
+function dur(sec,withS){sec=Math.max(0,Math.floor(sec));const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),s=sec%60;return (d?d+'d ':'')+p2(h)+'h '+p2(m)+'m'+(withS?' '+p2(s)+'s':'');}
+function clockTime(t){return new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});}
+function dayTime(t){return new Date(t).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
+function parseDur(v){
+  v=(v||'').trim().toLowerCase(); if(!v)return null;
+  let m=v.match(/^(\d+):(\d{1,2}):(\d{1,2})$/); if(m)return +m[1]*3600+ +m[2]*60+ +m[3];
+  const g=r=>{const x=v.match(r);return x?+x[1]:0;};
+  const t=g(/(\d+)\s*d/)*86400+g(/(\d+)\s*h/)*3600+g(/(\d+)\s*m(?!s)/)*60+g(/(\d+)\s*s/);
+  return /\d/.test(v)&&t>0?t:null;
+}
+
+// race math: house rule, first family to 7 days total time in first (the crown) takes the border
+const RFAM=['VOIDWALKERS','Roses','Underworld II','Underworld I','The New World Order'];
+function famKey(f){if(!f)return '';if(normN(f)==='VOIDWALKERS')return 'VOIDWALKERS';const m=FAM.find(x=>normN(x)===normN(f));return m||String(f).trim();}
+function fname(f){return f==='VOIDWALKERS'?'Voidwalkers':f;}
+function raceNow(now){
+  const F=S.ffa,el=Math.max(0,(now-F.asOf)/1000),t={};
+  Object.keys(F.t||{}).forEach(k=>t[k]=F.t[k]);
+  if(F.lead)t[F.lead]=(t[F.lead]||0)+el;
+  const left=Math.max(0,(F.end-now)/1000),kT=t.VOIDWALKERS||0;
+  let best=null;Object.keys(t).forEach(k=>{if(k==='VOIDWALKERS'||isSis(k))return;if(!best||t[k]>t[best])best=k;});
+  const bT=best?t[best]:0;
+  // Lock point (arithmetic): holding first nonstop from now, we cannot be caught once kT+x > bT+(left-x).
+  const lockIn=Math.max(0,(bT+left-kT)/2);
+  return{t,left,kT,best,bT,cT:bT,lead:F.lead,lockIn,lockable:lockIn<=left};
+}
+function crownText(){
+  const us=ourScore(),sc=S.ffa.sc||{};let top=null;Object.keys(sc).forEach(f=>{if(f==='VOIDWALKERS')return;if(top==null||sc[f]>sc[top])top=f;});
+  const tv=top?sc[top]:0,gap=us-tv;
+  let h=gap>0?'<span class="good">We lead '+esc(short(top))+' by '+gap+'</span> on score. ':'<span class="bad">'+esc(short(top))+' leads us by '+(-gap)+'</span> on score. ';
+  h+=planText(planToFirst());
+  return h;
+}
+function renderRace(now){
+  const F=S.ffa,r=raceNow(now);
+  const rows=Object.keys(r.t).sort((a,b)=>r.t[b]-r.t[a]);
+  if(!rows.includes('VOIDWALKERS'))rows.push('VOIDWALKERS');
+  $('raceTimes').innerHTML=rows.map(f=>'<div class="trow'+(f==='VOIDWALKERS'?' us':'')+(isSis(f)?' fr':'')+'"><span class="tn">'+esc(fname(f))+(isSis(f)?' <small>friendly</small>':'')+'</span><span class="tv mono">'+dur(r.t[f]||0,true)+'</span>'+(F.lead===f?'<span class="earn '+(f==='VOIDWALKERS'?'k':'a')+'">first now</span>':'')+'</div>').join('');
+  $('asofTxt').textContent=F.est?(F.note||'Estimated. Enter a SEASON reading below.'):'Last game reading '+dayTime(F.asOf)+'. The clock runs for whoever is first.';
+  const gap=r.kT-r.bT;
+  $('gapTxt').innerHTML=r.best?(gap>=0?'Voidwalkers leads '+esc(short(r.best))+' by <b class="mono good">'+dur(gap)+'</b>':esc(short(r.best))+' leads us by <b class="mono">'+dur(-gap)+'</b>'):'';
+  $('needTxt').textContent=r.lockable?dur(r.lockIn)+' in first locks it':'Cannot lock it alone';
+  $('needSub').innerHTML=r.lockable?'Hold first nonstop from now and nobody can catch us after <b>'+dayTime(now+r.lockIn*1000)+'</b>. Every hour someone else holds first pushes that back two hours.':'Even holding first to the end, '+esc(short(r.best||''))+' finishes ahead unless it loses time too.';
+  if(F.lead==='VOIDWALKERS')$('passTxt').innerHTML='<span class="good">We are first and our clock runs.</span>';
+  else if(F.lead)$('passTxt').innerHTML='<span class="bad">'+esc(fname(F.lead))+' is first. Our clock is stopped.</span>';
+  else $('passTxt').innerHTML='<span class="warn">Nobody with a turf is first: no clock runs.</span>';
+  const share=r.left>0?Math.min(1,Math.max(0,(r.bT-r.kT+r.left)/(2*r.left))):0;
+  $('clinchTxt').innerHTML=r.left>0?'We win if we hold first more than <b>'+Math.round(share*100)+'%</b> of the time left (if the rest goes to '+esc(short(r.best||'the best rival'))+').':'';
+  const sc=F.sc||{},list=Object.keys(sc).filter(f=>f!=='VOIDWALKERS'&&sc[f]!=null).sort((a,b)=>sc[b]-sc[a]).slice(0,4);
+  $('scoreList').innerHTML='<b>Voidwalkers</b> <span class="mono">'+ourScore()+'</span> <span class="muted">(from district data, '+ourKnown()+' entered)</span>'+list.map(f=>' · <b>'+esc(short(f))+'</b> <span class="mono">'+sc[f]+'</span>'+(isSis(f)?' <small>friendly</small>':'')).join('');
+  $('leadTxt').innerHTML=crownText();
+  const k=S.districts.filter(d=>d.side==='karma').length;
+  $('turfTxt').innerHTML='Voidwalkers holds <b>'+k+'</b> of '+CAP+', room for '+Math.max(0,CAP-k)+'. '+(S.kTurf!==false?(k<=2?'<span class="warn">Turf held, but only '+k+' left. Losing them all evicts us for 12 hours and costs the turf.</span>':'Turf held. We keep it until we lose every district.'):'<span class="bad">No turf: we need 10 at once. Time in first does not count without it.</span>');
+  $('endTxt').textContent=dur(r.left,true);
+  try{$('turfTxt').innerHTML+='<br>'+evictText();}catch(e){}
+}
+const ENEMIES=["The New World Order","NWO","RED HORSES PH","MW3","DonCorleone"];
+function evictText(){const c=famCounts(),m=c['The New World Order']||0;
+  let h=m?'<b>Eviction:</b> The New World Order holds <b class="mono">'+m+'</b> of 95, room for <b class="mono">'+Math.max(0,CAP-m)+'</b> more under the 15 cap. Take every one and it is evicted and locked out of Vespera for 12 hours.':'<span class="good"><b>The New World Order holds nothing: evicted</b> (12 hour lockout), if the game map agrees.</span>';
+  const others=ENEMIES.slice(1),pool=others.reduce((a,f)=>a+(c[f]||0),0);
+  h+='<br><b>Their side:</b> '+others.map(f=>esc(short(f))+' <span class="mono">'+(c[f]||0)+'</span>').join(', ')+'. <b>Feed pool</b> (districts they could hand The New World Order): <span class="mono">'+pool+'</span>. A family that never reached 10 here has no turf, so clearing it out does not lock it out (check TURF on the SEASON screen).';
+  const fr=SIS.concat(['VOIDWALKERS']);let room=0;fr.forEach(f=>{const k=famKey(f),n=c[k]||0;room+=n<TURF?Math.max(0,TURF-1-n):Math.max(0,CAP-n);});
+  h+='<br><b>Our side\'s open slots</b> without a new turf: <span class="mono">'+room+'</span> (families under 10 stay at 9; a family at 15 must drop one before it can attack).';
+  return h;}
+function crownMath(){const k=S.districts.filter(d=>d.side==='karma').length;return{k,c:0,aK:70,aC:70,gap:ourScore()-rivScore(),roomK:Math.max(0,CAP-k),roomC:0};}
+
+function status(d,now){
+  if(d.side==='axis'){
+    if(d.end==null)return'held';
+    const r=d.end-now; if(r>WARN_A)return'prot'; if(r>0)return'soon'; return'open';
+  }
+  if(d.end==null)return d.garr?'secure':'held';
+  const r=d.end-now, plan=planOf(d);
+  if(plan==='empty'){if(r>0)return'prot';return d.garr?'secure':'unguarded';}
+  if(r>WARN_K)return'prot'; if(r>0)return'prep'; return d.garr?'secure':'garrison';
+}
+const LABEL={axis:{held:'Others held, no clock',prot:'Protected',soon:'Stage the attack',open:'Open, hit it'},
+  karma:{held:'Ours, no clock',prot:'Our protection',prep:'Garrison prep',garrison:'Garrison now',secure:'Garrisoned',unguarded:'Empty by plan'}};
+const RANK={open:0,garrison:0,soon:1,prep:1,prot:2,held:3,unguarded:3,secure:4};
+const pv=d=>{const p=ptsOf(d);return p==null?0:p;};
+function sorted(side,now){
+  return S.districts.filter(d=>d.side===side).sort((a,b)=>{
+    const sa=status(a,now),sb=status(b,now);
+    if(RANK[sa]!==RANK[sb])return RANK[sa]-RANK[sb];
+    if(sa==='prot'||sa==='soon'||sa==='prep')return a.end-b.end;
+    if(side==='axis'){const ca=a.holder===COSA?0:1,cb=b.holder===COSA?0:1;if(ca!==cb)return ca-cb;}
+    return pv(b)-pv(a)||a.name.localeCompare(b.name);
+  });
+}
+function timeText(d,st,now){
+  if(st==='held'||st==='secure'||st==='unguarded')return d.end==null?'--:--':'0:00';
+  if(st==='open'||st==='garrison')return '+'+fmt(now-d.end);
+  return fmt(d.end-now);
+}
+function card(d,now){
+  const st=status(d,now);
+  let h='<article class="d side-'+d.side+' st-'+st+(fresh60(d,now,st)?' fl':'')+'" data-id="'+esc(d.id)+'">';
+  h+='<div class="d-top"><span class="d-name">'+(d.num?'<span class="num">#'+d.num+'</span>':'')+esc(d.name)+'</span><span class="tags">';
+  if(d.side==='axis'&&d.holder===COSA)h+='<span class="prio">'+esc(short(COSA))+': double swing</span>';
+  if(d.side==='axis'&&isSis(d.holder))h+='<span class="prio" style="background:#333;color:#ccc">Sister: hands off</span>';
+  if(d.target)h+='<span class="tgt">Target</span>';
+  h+='<span class="pts">'+(ptsOf(d)==null?'? pts':ptsOf(d)+' pts')+'</span>'+(ddOf(d.num).bt?'<span class="pts">'+esc(bShort(ddOf(d.num)))+'</span>':'')+(ddOf(d.num).mon?'<span class="prio">Monument</span>':'')+'</span></div>';
+  if(d.side==='axis'){
+    h+='<div><label class="lab" for="hold-'+esc(d.id)+'">Held by </label><select class="hold" id="hold-'+esc(d.id)+'" data-holder>'+(FAM.includes(d.holder)||!d.holder?FAM:[d.holder].concat(FAM)).map(f=>'<option'+(f===d.holder?' selected':'')+'>'+esc(f)+'</option>').join('')+'</select></div>';
+  }
+  h+='<div class="d-time"><button class="clock" data-act="start" aria-label="Start 20 minute clock for '+esc(d.name)+'">'+CLOCK+'20:00</button>';
+  h+='<span class="t" data-t>'+timeText(d,st,now)+'</span><span class="lbl" data-l>'+LABEL[d.side][st]+'</span></div>';
+  if(editing===d.id){
+    h+='<div class="setbox"><label class="lab" for="set-'+esc(d.id)+'">Time left</label><input id="set-'+esc(d.id)+'" data-set placeholder="17:45" inputmode="numeric"><button class="btn" data-act="setok">Set</button><button class="btn" data-act="setx">Cancel</button></div>';
+  }
+  h+='<div class="d-act"><button class="btn" data-act="m30">-30s</button><button class="btn" data-act="m60">-60s</button><button class="btn" data-act="set">Set</button><button class="btn" data-act="clear">Clear</button>';
+  if(d.side==='karma')h+='<button class="btn k" data-act="garr">Garrisoned</button><button class="btn" data-act="plan">'+(planOf(d)==='garr'?'Plan: garrison':'Plan: leave empty')+'</button>';
+  if(d.side==='axis'&&d.end!=null)h+='<button class="btn" data-act="skip">Not hitting</button>';
+  h+='<button class="btn '+(d.side==='axis'?'k':'a')+'" data-act="flip">'+(d.side==='axis'?'Voidwalkers took it':'Others took it')+'</button>';
+  if(showRemove)h+='<button class="btn a" data-act="rm">'+(confirmRemove===d.id?'Confirm remove':'Remove')+'</button>';
+  h+='</div><input class="note" id="note-'+esc(d.id)+'" data-note placeholder="Orders or notes (who is on it, enemy garrison)" value="'+esc(d.note||'')+'"></article>';
+  return h;
+}
+
+let sig='';
+function signature(now){return ['karma','axis'].map(s=>sorted(s,now).map(d=>d.id+status(d,now)+(fresh60(d,now,status(d,now))?'f':'')+planOf(d)).join()).join('|')+editing+showRemove+confirmRemove+COSA;}
+function render(){
+  const now=Date.now();
+  $('listK').innerHTML=sorted('karma',now).map(d=>card(d,now)).join('')||'<div class="empty panel">No districts held. When we take one, press Voidwalkers took it on its Others card.</div>';
+  $('listA').innerHTML=sorted('axis',now).map(d=>card(d,now)).join('')||'<div class="empty panel">Others holds none of our listed districts.</div>';
+  sig=signature(now);
+  if(editing){const i=document.querySelector('[data-set]');if(i)i.focus();}
+  const kc=S.districts.filter(d=>d.side==='karma').length;
+  if(kc===0&&S.kTurf!==false){S.kTurf=false;addLog('Voidwalkers holds no districts: evicted, turf lost');save();}
+  if(kc>=10&&S.kTurf===false){S.kTurf=true;addLog('Voidwalkers holds 10: turf set up');save();}
+  renderTop(now);renderLog();renderQuickAll();if(typeof renderDrawer==='function')renderDrawer();if(typeof renderBon==='function')renderBon();if(typeof renderTies==='function')renderTies();
+}
+function renderTop(now){
+  renderRace(now);
+  const k=S.districts.filter(d=>d.side==='karma'),a=S.districts.filter(d=>d.side==='axis');
+  const atk=S.leads.atk.trim(),def=S.leads.def.trim();
+  $('atkName').textContent=atk||'unassigned';$('defName').textContent=def||'unassigned';
+  const open=a.filter(d=>status(d,now)==='open').length,gar=k.filter(d=>status(d,now)==='garrison').length;
+  const cosa=a.filter(d=>d.holder===COSA).length;
+  $('aCount').textContent=(open?open+' open now':'none open')+' · '+cosa+' held by '+short(COSA);
+  $('kCount').textContent=k.length+' held · '+(gar?gar+' need garrison':'garrisons ok');
+  const ev=S.districts.filter(d=>d.end!=null).map(d=>({d,st:status(d,now)})).filter(x=>x.st!=='secure');
+  ev.sort((x,y)=>(RANK[x.st]-RANK[y.st])||(x.d.end-y.d.end));
+  $('next').innerHTML=ev.length?ev.slice(0,10).map(x=>{
+    const hot=x.st==='open'||x.st==='garrison';
+    const what=x.d.side==='axis'?(hot?'OPEN':'opens '+clockTime(x.d.end)):(hot?'GARRISON':'prot ends '+clockTime(x.d.end));
+    return '<span class="chip '+(x.d.side==='axis'?'a':'k')+(hot?' hot':'')+'"><span class="dot"></span><b>'+esc(x.d.name)+'</b><span class="mono" data-chip="'+esc(x.d.id)+'">'+(hot?'+'+fmt(now-x.d.end):fmt(x.d.end-now))+'</span><span>'+what+'</span></span>';
+  }).join(''):'<span class="empty">No clocks running. Press the clock on a district when it changes hands.</span>';
+}
+function renderLog(){
+  $('log').innerHTML=S.log.length?S.log.slice().reverse().map(l=>'<div><span class="mono">'+clockTime(l.t)+'</span><span>'+esc(l.m)+'</span></div>').join(''):'<span class="empty">Captures and clock starts show here.</span>';
+}
+
+let prev={};S.districts.forEach(d=>prev[d.id]=status(d,Date.now()));
+let actx=null;
+function beep(pattern){
+  if(!S.sound)return;
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    let t=actx.currentTime;
+    pattern.forEach(([f,du])=>{const o=actx.createOscillator(),g=actx.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.15,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+du);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+du+.02);t+=du+.06;});
+  }catch(e){}
+}
+const BASE_TITLE=document.title;
+function tick(){
+  const now=Date.now();
+  $('now').textContent=new Date(now).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'});
+  const hot=[];
+  S.districts.forEach(d=>{
+    const st=status(d,now),p=prev[d.id];
+    if(p&&p!==st){
+      if(st==='open'&&(d.target||d.holder===COSA)){beep([[880,.18],[1175,.18],[880,.18],[1175,.3]]);toast(d.name+' is open');}
+      else if(st==='garrison'){beep([[660,.2],[660,.2],[990,.35]]);toast('Garrison '+d.name+' now');}
+      else if(st==='soon'||st==='prep'){beep([[740,.15]]);}
+    }
+    prev[d.id]=st;
+    if(fresh60(d,now,st))hot.push(d.name);
+  });
+  const ae=document.activeElement, typing=ae&&ae.matches&&ae.matches('[data-note],[data-set],[data-holder]');
+  if(signature(now)!==sig&&!typing){render();}
+  else{
+    document.querySelectorAll('.d').forEach(el=>{
+      const d=S.districts.find(x=>x.id===el.dataset.id);if(!d)return;
+      const st=status(d,now);
+      el.className='d side-'+d.side+' st-'+st+(fresh60(d,now,st)?' fl':'');
+      el.querySelector('[data-t]').textContent=timeText(d,st,now);
+      el.querySelector('[data-l]').textContent=LABEL[d.side][st];
+    });
+    renderTop(now);
+  }
+  if(qsignature(now)!==qsigLast)renderQuickAll();else updateQuickAll(now);
+  document.title=hot.length?((Math.floor(now/1000)%2)?'!! '+hot[0]:BASE_TITLE):BASE_TITLE;
+}
+function addLog(m){S.log.push({t:Date.now(),m});if(S.log.length>80)S.log=S.log.slice(-80);}
+
+function onAct(e){
+  const b=e.target.closest('[data-act]');if(!b)return;
+  const el=b.closest('.d');if(!el)return;
+  const d=S.districts.find(x=>x.id===el.dataset.id);if(!d)return;
+  doAct(d,b.dataset.act);
+}
+function doAct(d,act){
+  const now=Date.now();
+  if(actx&&actx.state==='suspended')actx.resume();
+  if(['start','m30','m60','clear','garr','flip','plan','skip'].includes(act)||(act==='rm'&&confirmRemove===d.id))pushUndo(act,d);
+  if(act==='start'){d.end=now+DUR;d.garr=false;addLog('Clock started: '+d.name+' ('+(d.side==='axis'?d.holder||'Others':'Voidwalkers')+')');}
+  else if(act==='m30'||act==='m60'){if(d.end==null)d.end=now+DUR;d.end-=act==='m30'?30000:60000;}
+  else if(act==='clear'){d.end=null;d.garr=false;}
+  else if(act==='garr'){d.garr=true;addLog('Garrisoned: '+d.name);}
+  else if(act==='plan'){d.plan=planOf(d)==='garr'?'empty':'garr';addLog(d.name+': plan '+(d.plan==='garr'?'garrison':'leave empty'));}
+  else if(act==='skip'){d.end=null;addLog('Not hitting '+d.name);}
+  else if(act==='flip'){
+    if(d.side==='axis'){d.lastOthers=d.holder;onFlip(d,d.holder,'VOIDWALKERS');d.side='karma';d.holder='';addLog('Voidwalkers took '+d.name+' from '+(d.lastOthers||'Others'));}
+    else{d.side='axis';d.holder=d.lastOthers||COSA;onFlip(d,'VOIDWALKERS',d.holder);addLog('Others took '+d.name+' ('+d.holder+'). Check the holder.');}
+    d.garr=false;d.end=S.auto?now+DUR:null;
+  }
+  else if(act==='set')editing=d.id;
+  else if(act==='setx')editing=null;
+  else if(act==='setok'){applySet(d);return;}
+  else if(act==='rm'){if(confirmRemove===d.id){S.districts=S.districts.filter(x=>x!==d);confirmRemove=null;addLog('Removed '+d.name);}else confirmRemove=d.id;}
+  if(act!=='rm')confirmRemove=null;
+  save();render();
+}
+function applySet(d){
+  const i=document.querySelector('[data-set]');if(!i)return;
+  const v=i.value.trim();let ms=null;
+  const m=v.match(/^(\d{1,2})[:.](\d{1,2})$/);
+  if(m)ms=(+m[1]*60+ +m[2])*1000;else if(/^\d{1,2}$/.test(v))ms=+v*60000;
+  if(ms==null||ms>DUR*3){toast('Type the time left like 17:45');return;}
+  d.end=Date.now()+ms;d.garr=false;editing=null;addLog('Clock set: '+d.name+' '+fmt(ms)+' left');save();render();
+}
+['listK','listA'].forEach(id=>{
+  const L=$(id);
+  L.addEventListener('click',onAct);
+  L.addEventListener('input',e=>{if(e.target.matches('[data-note]')){const d=S.districts.find(x=>x.id===e.target.closest('.d').dataset.id);if(d){d.note=e.target.value;save();}}});
+  L.addEventListener('change',e=>{if(e.target.matches('[data-holder]')){const d=S.districts.find(x=>x.id===e.target.closest('.d').dataset.id);if(d){d.holder=e.target.value;addLog(d.name+' holder set to '+d.holder);save();e.target.blur();render();}}});
+  L.addEventListener('keydown',e=>{if(e.target.matches('[data-set]')){if(e.key==='Enter'){const d=S.districts.find(x=>x.id===e.target.closest('.d').dataset.id);if(d)applySet(d);}if(e.key==='Escape'){editing=null;render();}}});
+});
+
+// race update
+
+// goal
+$('goalSel').value=S.goal||'evict';
+$('goalSel').addEventListener('change',e=>{S.goal=e.target.value;addLog('Goal set: '+GOALS[S.goal]);save();renderQuickAll();renderLog();});
+// leads
+$('leadAtk').value=S.leads.atk;$('leadDef').value=S.leads.def;
+$('leadAtk').addEventListener('input',e=>{S.leads.atk=e.target.value;save();renderTop(Date.now());});
+$('leadDef').addEventListener('input',e=>{S.leads.def=e.target.value;save();renderTop(Date.now());});
+
+// toggles
+let wake=null;
+function syncToggles(){
+  [['tgSound',S.sound],['tgAuto',S.auto],['tgWake',!!wake],['tgRemove',showRemove]].forEach(([id,on])=>{const b=$(id);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');});
+  $('tgRemove').textContent=showRemove?'Hide remove buttons':'Show remove buttons';
+}
+async function getWake(){try{wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null;syncToggles();});}catch(e){wake=null;toast('This browser will not hold the screen on');}syncToggles();}
+let wantWake=false;
+$('tgSound').onclick=()=>{S.sound=!S.sound;save();syncToggles();if(S.sound)beep([[880,.12]]);};
+$('tgAuto').onclick=()=>{S.auto=!S.auto;save();syncToggles();};
+$('tgWake').onclick=()=>{if(wake){wantWake=false;wake.release();wake=null;syncToggles();}else{wantWake=true;getWake();}};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&wantWake&&!wake)getWake();});
+$('tgRemove').onclick=()=>{showRemove=!showRemove;confirmRemove=null;syncToggles();render();};
+
+// add / reset
+$('addBtn').onclick=()=>{
+  const n=$('addName').value.trim(),p=parseInt($('addPts').value,10),num=parseInt($('addNum').value,10)||null,side=$('addSide').value;
+  if(!n){toast('Type a district name first');return;}
+  S.districts.push({id:'x'+Date.now().toString(36),num,name:n,pts:isNaN(p)?null:p,side,holder:side==='axis'?COSA:'',target:false,end:null,garr:false,note:''});
+  addLog('Added '+n);$('addName').value='';$('addNum').value='';save();render();toast('Added '+n);
+};
+$('resetBtn').onclick=()=>{
+  if(!resetArmed){resetArmed=true;$('resetMsg').hidden=false;$('resetBtn').textContent='Confirm reset';setTimeout(()=>{resetArmed=false;$('resetMsg').hidden=true;$('resetBtn').textContent='Reset all clocks';},6000);return;}
+  S.districts.forEach(d=>{d.end=null;d.garr=false;});resetArmed=false;$('resetMsg').hidden=true;$('resetBtn').textContent='Reset all clocks';addLog('All clocks reset');save();render();
+};
+
+// discord posts
+const ts=(t,f)=>'<t:'+Math.floor(t/1000)+':'+f+'>';
+const short=h=>SHORT[h]||h||'Others';
+function line(d,withHolder){const p=ptsOf(d);return (d.num?'#'+d.num+' ':'')+d.name+(p!=null?' ('+p+')':'')+(withHolder?' ['+short(d.holder)+']':'');}
+function raceText(now){
+  const r=raceNow(now),F=S.ffa;
+  let s='**RACE FOR FIRST (free-for-all):** ';
+  s+=Object.keys(r.t).sort((a,b)=>r.t[b]-r.t[a]).slice(0,4).map(f=>fname(f)+' '+dur(r.t[f])).join(', ')+'. ';
+  if(F.lead==='VOIDWALKERS')s+='We are first: hold it. Nobody catches us if we keep it '+dur(r.lockIn)+' ('+ts(now+r.lockIn*1000,'R')+').';
+  else s+=(F.lead?fname(F.lead)+' is first. Our clock is stopped. Take it back.':'Nobody with a turf is first.');
+  const sc=F.sc||{};s+='\nScore: Voidwalkers '+ourScore()+(Object.keys(sc).filter(f=>f!=='VOIDWALKERS').sort((a,b)=>sc[b]-sc[a]).slice(0,3).map(f=>', '+short(f)+' '+sc[f]).join(''))+'.';
+  s+='\n'+planText(planToFirst());
+  return s;
+}
+function attackText(now){
+  const a=sorted('axis',now);
+  const open=a.filter(d=>status(d,now)==='open'),timed=a.filter(d=>['prot','soon'].includes(status(d,now))),held=a.filter(d=>status(d,now)==='held'&&(d.target||d.holder===COSA)&&!isSis(d.holder));
+  const room=CAP-S.districts.filter(d=>d.side==='karma').length;
+  let s='**VESPERA ATTACK ORDERS** '+ts(now,'t')+'\n';
+  s+='**Open now:** '+(open.length?open.map(d=>line(d,true)).join(', '):'none')+'\n';
+  if((S.watch||[]).length){const fw=w=>(w.num?'#'+w.num+' ':'')+w.name+' ['+short(holderOf(w))+']';const wC=S.watch.filter(w=>holderOf(w)===COSA),wO=S.watch.filter(w=>holderOf(w)!==COSA);
+    if(wC.length)s+='**'+short(COSA)+' district under attack:** '+wC.map(fw).join(', ')+'. Join in: top damage takes it.\n';
+    if(wO.length)s+='**Fights on:** '+wO.filter(w=>!isSis(holderOf(w))).map(fw).join(', ')+'. Snipe if we can out-damage the attackers.\n';}
+  if(timed.length)s+='**Opening:**\n'+timed.slice(0,10).map(d=>'- '+line(d,true)+' opens '+ts(d.end,'t')+' ('+ts(d.end,'R')+')'+(d.note?' . '+d.note:'')).join('\n')+'\n';
+  if(held.length)s+='**Held, no clock:** '+held.map(d=>line(d,true)).join(', ')+'\n';
+  s+='Room for '+Math.max(0,room)+' more district'+(room===1?'':'s')+' (15 max). '+short(COSA)+' districts first: each one swings the gap to the leader twice. Hands off '+(S.friends.join(', ')||'nobody')+'.\n';
+  s+='Attack lead: '+(S.leads.atk.trim()||'TBD')+'. Stamina up and be on it when the clock hits zero.';
+  return s;
+}
+function defenseText(now){
+  const k=sorted('karma',now);
+  const g=k.filter(d=>status(d,now)==='garrison'),timed=k.filter(d=>['prot','prep'].includes(status(d,now))),ok=k.filter(d=>['secure','held'].includes(status(d,now)));
+  let s='**VESPERA DEFENSE ORDERS** '+ts(now,'t')+'\n';
+  s+='**Garrison now:** '+(g.length?g.map(d=>line(d)).join(', '):'none')+'\n';
+  if(timed.length)s+='**Protection ends:**\n'+timed.slice(0,10).map(d=>'- '+line(d)+' '+ts(d.end,'t')+' ('+ts(d.end,'R')+')'+(d.note?' . '+d.note:'')).join('\n')+'\n';
+  if(ok.length)s+='**Holding ('+k.length+'):** '+ok.map(d=>line(d)).join(', ')+'\n';
+  s+='Defense lead: '+(S.leads.def.trim()||'TBD')+'. Keep every district garrisoned. Never lose the last one: that evicts us and costs our turf.';
+  return s;
+}
+function cap(s){return s.length>1990?s.slice(0,1980)+'\n...':s;}
+async function copy(text,label){
+  text=cap(text);
+  try{await navigator.clipboard.writeText(text);toast(label+' copied');}
+  catch(e){$('sync').open=true;$('codeBox').value=text;$('codeBox').focus();$('codeBox').select();toast('Copy blocked. Text is selected in the box below');}
+}
+$('cpAtk').onclick=()=>copy(attackText(Date.now()),'Attack orders');
+$('cpDef').onclick=()=>copy(defenseText(Date.now()),'Defense orders');
+$('cpAll').onclick=()=>{const n=Date.now();copy(raceText(n)+'\n'+movesText(n)+'\n\n'+attackText(n)+'\n\n'+defenseText(n),'Full board');};
+
+// share code
+$('mkCode').onclick=()=>{
+  const data={v:2,at:Date.now(),race:S.race,ffa:S.ffa,friends:S.friends,dd:S.dd||{},districts:S.districts.map(d=>({id:d.id,num:d.num,name:d.name,pts:d.pts,side:d.side,holder:d.holder,target:d.target,end:d.end,garr:d.garr,note:d.note,plan:d.plan}))};
+  const code='NAWC2.'+btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+  $('codeBox').value=code;copy(code,'Board code');
+};
+$('ldCode').onclick=()=>{
+  const v=$('codeBox').value.trim();
+  try{
+    if(!/^NAWC[12]\./.test(v))throw 0;
+    const data=JSON.parse(decodeURIComponent(escape(atob(v.slice(6)))));
+    if(!Array.isArray(data.districts))throw 0;
+    S.districts=data.districts.map(d=>({id:String(d.id),num:d.num||null,name:String(d.name),pts:d.pts==null?null:+d.pts,side:d.side==='karma'?'karma':'axis',holder:String(d.holder||(d.side==='axis'?COSA:'')),target:!!d.target,end:typeof d.end==='number'?d.end:null,garr:!!d.garr,note:String(d.note||''),plan:d.plan==='garr'||d.plan==='empty'?d.plan:undefined}));
+    if(data.race&&typeof data.race.asOf==='number')S.race=data.race;
+    let ddn=0;if(data.dd&&typeof data.dd==='object'){S.dd=S.dd||{};Object.keys(data.dd).forEach(k=>{const v=data.dd[k];if(!v||typeof v!=='object')return;const cur=S.dd[k];if(cur&&Object.keys(cur).length&&S.ddLocked!==false)return;S.dd[k]=cleanDD(v);ddn++;});}
+    if(ddn)addLog('District data: '+ddn+' entries added from the code'+(S.ddLocked!==false?' (locked entries kept)':''));
+    if(data.ffa&&typeof data.ffa.asOf==='number'&&(!S.ffa||data.ffa.asOf>S.ffa.asOf))S.ffa=data.ffa;
+    if(Array.isArray(data.friends)){S.friends=data.friends;SIS=S.friends;syncFriends();}
+    setRival();buildUpd();
+    addLog('Board loaded from code');save();render();toast('Board loaded');
+  }catch(e){toast('That is not a board code. Copy it again from the other board.');}
+};
+
+// undo
+const undoStack=[];
+function pushUndo(act,d){
+  const descs={flip:(d.side==='axis'?'Voidwalkers took ':'Others took ')+d.name,garr:'Garrisoned '+d.name,start:'Clock on '+d.name,clear:'Cleared '+d.name,rm:'Removed '+d.name,m30:'-30s '+d.name,m60:'-60s '+d.name,spot:'Spotted '+d.name,'watch-took':'Sniped '+d.name,'watch-cosa':short(COSA)+' took '+d.name,'watch-held':'Cleared watch on '+d.name};
+  undoStack.push({desc:descs[act]||act,districts:JSON.stringify(S.districts),watch:JSON.stringify(S.watch||[])});
+  if(undoStack.length>20)undoStack.shift();
+}
+function undo(){
+  const u=undoStack.pop();
+  if(!u){toast('Nothing to undo');return;}
+  S.districts=JSON.parse(u.districts); if(u.watch)S.watch=JSON.parse(u.watch);
+  const now=Date.now();S.districts.forEach(d=>prev[d.id]=status(d,now));
+  addLog('Undo: '+u.desc);save();render();toast('Undid: '+u.desc);
+}
+
+// spotting fights
+function boardOf(name){return S.districts.find(d=>d.name===name);}
+function holderOf(w){const d=boardOf(w.name);if(d)return d.side==='karma'?'VOIDWALKERS':d.holder;const a=ATLAS.find(x=>x[1]===w.name);return a&&a[2]?a[2]:'holder unknown';}
+function pool(){
+  const p=ATLAS.map(a=>({num:a[0],name:a[1]}));
+  S.districts.forEach(d=>{if(!p.some(x=>x.name===d.name))p.push({num:d.num,name:d.name});});
+  return p;
+}
+function findDistrict(v){
+  v=(v||'').trim().toLowerCase().replace(/^#/,'').replace(/\s*\(.*\)$/,'');if(!v)return null;
+  const P=pool(), first=v.split(/\s+/)[0], n=parseInt(first,10);
+  if(!isNaN(n)&&String(n)===first){const m=P.find(x=>x.num===n);if(m)return m;}
+  const t=v.replace(/^\d+\s*/,'');if(!t)return null;
+  return P.find(x=>x.name.toLowerCase()===t)||P.find(x=>x.name.toLowerCase().startsWith(t))||P.find(x=>x.name.toLowerCase().includes(t))||null;
+}
+function spot(v){
+  const m=findDistrict(v);
+  if(!m){toast('No district matches that. Try its number, like 82.');return false;}
+  S.watch=S.watch||[];
+  if(S.watch.some(w=>w.name===m.name)){toast(m.name+' is already on watch');return true;}
+  pushUndo('spot',{name:m.name});
+  S.watch.push({num:m.num,name:m.name,since:Date.now()});
+  addLog('Spotted: fight on '+m.name+' ('+holderOf(m)+')');save();render();toast('Watching '+m.name);return true;
+}
+function watchAct(w,act){
+  const now=Date.now();
+  pushUndo('watch-'+act,{name:w.name});
+  S.watch=(S.watch||[]).filter(x=>x!==w);
+  let d=boardOf(w.name);
+  const mk=side=>({id:'w'+(w.num||Date.now().toString(36)),num:w.num,name:w.name,pts:null,side,holder:side==='axis'?COSA:'',target:false,end:null,garr:false,note:''});
+  if(act==='took'){if(!d){d=mk('karma');S.districts.push(d);}else{if(d.side==='axis')d.lastOthers=d.holder;d.side='karma';d.holder='';}d.garr=false;d.end=S.auto?now+DUR:null;addLog('Voidwalkers took '+w.name+' (snipe)');}
+  else if(act==='cosa'){if(!d){d=mk('axis');S.districts.push(d);}else{d.side='axis';d.holder=COSA;}d.garr=false;d.end=S.auto?now+DUR:null;addLog(short(COSA)+' took '+w.name+' (check the holder)');}
+  else addLog(w.name+' held, watch cleared');
+  S.districts.forEach(x=>prev[x.id]=status(x,now));
+  save();render();
+}
+function spotBarHTML(){
+  return '<label class="lab" for="spotIn">Spot a fight: type the district number when one of ours, a rival\'s or a snipe target is under attack</label><input id="spotIn" data-spotin list="atlasList" autocomplete="off" placeholder="e.g. 19 or Oath Hall Fortress"><button data-q="spot">Spot it</button><datalist id="atlasList">'+pool().map(x=>'<option value="'+(x.num?x.num+' ':'')+esc(x.name)+'"></option>').join('')+'</datalist>';
+}
+
+// next step
+const GOALS={evict:'Evict the target',retake:'Take first',hold:'Hold first'};
+function nm(list){return list.map(d=>d.name).join(', ');}
+function recs(now){
+  const goal=S.goal||'evict';
+  const kD=S.districts.filter(d=>d.side==='karma'),k=kD.length,room=CAP-k;
+  const cD=S.districts.filter(d=>d.side==='axis'&&d.holder===COSA),c=cD.length;
+    const st=d=>status(d,now);
+  const gar=kD.filter(d=>st(d)==='garrison'),prep=kD.filter(d=>st(d)==='prep').sort((a,b)=>a.end-b.end);
+  const openC=cD.filter(d=>st(d)==='open'),soonC=cD.filter(d=>st(d)==='soon').sort((a,b)=>a.end-b.end);
+  const protC=cD.filter(d=>st(d)==='prot').sort((a,b)=>a.end-b.end);
+  const openO=S.districts.filter(d=>d.side==='axis'&&d.holder!==COSA&&!isSis(d.holder)&&st(d)==='open');
+  const out=[];
+  if(gar.length)out.push({l:'hot',t:'Garrison now: '+nm(gar),s:'Defense lead. Our protection is gone. Fill these before anything else.'});
+  const W=S.watch||[], wOurs=W.filter(w=>{const d=boardOf(w.name);return d&&d.side==='karma';}), wRAGE=W.filter(w=>!wOurs.includes(w)&&holderOf(w)===COSA), wOther=W.filter(w=>!wOurs.includes(w)&&!wRAGE.includes(w)&&!isSis(holderOf(w)));
+  if(wOurs.length)out.push({l:'hot',t:'Defend: '+short(COSA)+' is hitting '+wOurs.map(w=>w.name).join(', '),s:'Restock the garrison and heal henchmen there now. Pull hitters off attacks until it holds.'});
+  if(c>=CAP)out.push({l:'calm',t:'Regroup window: '+short(COSA)+' is at 15 and cannot start attacks',s:'Refill stamina, garrison every district, line up the next hit. Its allies and alts can still hit us. If '+short(COSA)+' has the crown its clock runs while it waits, so use the window to take the crown back.'});
+  if(wRAGE.length&&room>0)out.push({l:'hot',t:'Join the fight: '+wRAGE[0].name+' ('+short(COSA)+'\'s) is under attack',s:''+short(COSA)+'\'s garrison is already taking hits. Pile on: top damage takes it, so make it us.'});
+  if(wOther.length&&room>0)out.push({l:'hot',t:'Snipe: '+wOther[0].name+' ('+short(holderOf(wOther[0]))+'). '+short(COSA)+' is hitting it',s:'Join the fight and out-damage '+short(COSA)+': top damage takes it. Check Siege Standings first and skip it if '+short(COSA)+' is far ahead.'});
+  if(wOther.length&&room<=0)out.push({l:'warn',t:''+short(COSA)+' is hitting '+wOther[0].name+' but we are at 15',s:'Free a slot first or let it go.'});
+  if(openC.length&&room>0&&!(goal==='hold'&&gar.length))out.push({l:'hot',t:'Hit now: '+nm(openC.slice(0,2)),s:(goal==='evict'?''+short(COSA)+' has '+c+' here. ':'A '+short(COSA)+' district swings the crown score both ways. ')+'Only hit what we can garrison right after.'});
+  if(openC.length&&room<=0)out.push({l:'warn',t:'We are at 15: free a slot before attacking',s:'The game will not start an attack at the cap. Give up our weakest non-target district first.'});
+  if(prep.length)out.push({l:'warn',t:'Garrison prep: '+prep[0].name+' in '+fmt(prep[0].end-now),s:'Get men stationed before our protection ends.'});
+  if(soonC.length)out.push({l:'warn',t:'Stage: '+soonC[0].name+' opens in '+fmt(soonC[0].end-now),s:'Attack lead: hitters on it with full stamina, all at once.'});
+  if(S.kTurf===false&&openO.length&&room>0)out.push({l:'mid',t:'Take for turf: '+nm(openO.slice(0,2)),s:'We need 10 at once to set up a turf again. Never from a friendly family.'});
+  if(k===1&&!gar.length)out.unshift({l:'hot',t:'Last district: '+kD[0].name,s:'If it falls we are evicted for 12 hours and lose our turf. Stack the garrison there first.'});
+  if(!out.length){
+    if(protC.length)out.push({l:'calm',t:'Hold. Next '+short(COSA)+' opening: '+protC[0].name+' at '+clockTime(protC[0].end),s:'Nothing to do right now. Refill stamina, keep garrisons full, and do not chase districts we cannot hold.'});
+    else out.push({l:'calm',t:'Hold and scout',s:'Watch the map for '+short(COSA)+' fights and spot them below. Or find the '+short(COSA)+' district with the thinnest garrison and pick a time to hit it together.'});
+  }
+  let g; const cm=crownMath();
+  const first=cm.gap>0?' We hold the crown on score by '+cm.gap+': keep garrisons full.':' '+short(COSA)+' leads on score by '+(-cm.gap)+(cm.roomK>0?': one '+short(COSA)+' district (swing about '+(2*cm.aC)+') '+(2*cm.aC>-cm.gap?'takes the crown back.':'is not enough on its own.'):': we are at 15, drop our lowest first.');
+  if(goal==='evict')g='Goal: pressure '+short(COSA)+'. '+short(COSA)+' holds '+c+' here and is '+(c>=CAP?'at the cap, so it cannot start an attack until it drops one.':'below the cap.')+first;
+  else if(goal==='retake')g='Goal: take the crown.'+first;
+  else g='Goal: hold the crown. Defend first. Hit '+short(COSA)+' only with a full squad ready.'+first;
+  g+=' Hands off the friendly list.';
+  return{out,g};
+}
+function recHTMLold(now){
+  const r=recs(now),a=r.out[0],rest=r.out.slice(1,3);
+  return '<div class="qr-now qr-'+a.l+'"><span class="lab">Next step</span><b>'+esc(a.t)+'</b><span>'+esc(a.s)+'</span></div>'+
+    (rest.length?'<div class="qr-then">'+rest.map(x=>'<div class="qr-'+x.l+'"><b>'+esc(x.t)+'</b></div>').join('')+'</div>':'')+
+    '<div class="qr-goal">'+esc(r.g)+'</div>';
+}
+
+// quick view
+let qsigLast='', pipWin=null;
+const QLABEL={axis:{prot:'Protected',soon:'Get ready',open:'OPEN, HIT IT',held:'No clock'},karma:{prot:'Our protection',prep:'Garrison prep',garrison:'GARRISON NOW',unguarded:'Empty by plan',held:'No clock',secure:'Garrisoned'}};
+function running(now){return S.districts.filter(d=>d.end!=null&&!['held','secure','unguarded'].includes(status(d,now))).sort((a,b)=>(RANK[status(a,now)]-RANK[status(b,now)])||(a.end-b.end));}
+function idle(side,now){return sorted(side,now).filter(d=>(d.target||d.side==='karma'||d.holder===COSA)&&(d.end==null||['held','secure','unguarded'].includes(status(d,now))));}
+function qsignature(now){return running(now).map(d=>d.id+status(d,now)+(fresh60(d,now,status(d,now))?'f':'')).join()+'|'+moveIds(now)+(S.calm?'c':'')+COSA+'|'+idle('axis',now).map(d=>d.id).join()+'|'+idle('karma',now).map(d=>d.id+status(d,now)).join()+'|'+(S.watch||[]).map(w=>w.name+holderOf(w)).join()+'|'+(S.quickOnly?1:0)+(pipWin?1:0)+(fixMode?'F'+fixId+rmArm:'')+(qCollapsed()?'C':'')+S.mapApplied+'|'+((S.reader&&S.reader.pending)||[]).map(c=>c.name+c.newHolder).join()+'|'+(S.watch||[]).map(w=>(w.att||[]).map(a=>a.fam+a.pct).join()).join()+(typeof rStream!=='undefined'&&rStream?'R':'');}
+function qTime(d,st,now){return (st==='open'||st==='garrison')?'+'+fmt(now-d.end):fmt(d.end-now);}
+function qShort(d){return (d.num?'#'+d.num+' ':'')+d.name;}
+function quickTop(now,inPip){
+  const r=raceNow(now),R=S.race,k=S.districts.filter(d=>d.side==='karma').length;
+  let h='<div class="qbar">';
+  h+='<span class="qk">Voidwalkers <b data-qk>'+dur(r.kT)+'</b>'+(S.ffa.lead==='VOIDWALKERS'?'<span class="qdot" title="Earning"></span>':'')+'</span>';
+  h+='<span class="qa">'+esc(short(r.best||'Best rival'))+' <b data-qc>'+dur(r.cT)+'</b>'+(S.ffa.lead&&S.ffa.lead!=='VOIDWALKERS'?' <small style="font-weight:500">('+esc(short(fname(S.ffa.lead)))+' first)</small>':'')+'</span>';
+  h+='<span>'+k+'/15 · '+(S.kTurf!==false?'<span class="good">TURF</span>':'<span class="bad">NO TURF</span>')+'</span>';
+  h+='<span class="rdot '+(typeof rStream!=='undefined'&&rStream?'on':'off')+'">Reader '+(typeof rStream!=='undefined'&&rStream?'on':'off')+'</span>';
+  h+='<span class="qbtns"><button data-q="undo">Undo</button><button data-q="fixmode"'+(fixMode?' style="border-color:var(--amber);color:var(--amber)"':'')+'>'+(fixMode?'Done fixing':'Fix')+'</button>';
+  if(!inPip)h+='<button data-q="pip">Pop out</button><button data-q="collapse">'+(qCollapsed()?'Expand':'Collapse')+'</button><button data-q="quick">'+(S.quickOnly?'Show all':'Quick only')+'</button>';
+  h+='</span></div>';
+  if(!inPip&&qCollapsed())h+='<div class="qnote">'+(pipWin&&!S.qOpenWithPip?'Quick view is in the pop out window. Press Expand to show it here too.':'Quick view collapsed. Press Expand to show the clocks here.')+'</div>';
+  if(S.mapApplied!==MAP_ID)h+='<div class="qbar" style="border:1px solid var(--amber);background:var(--amber-dim);border-radius:6px;padding:8px 10px"><span>New map with this version: 11/29 Vespera holders.</span><span class="qbtns"><button data-q="map">Load the new map</button><button data-q="mapx">Ignore</button></span></div>';
+  h+='<div class="qrec" data-rec>'+recHTML(now)+'</div>';
+  const PC=(S.reader&&S.reader.pending)||[];
+  if(PC.length)h+='<div class="qchg"><span class="lab">Reader saw '+PC.length+' change'+(PC.length>1?'s':'')+': confirm before the board moves</span>'+PC.map((c,i)=>'<div class="qcrow" data-pc="'+i+'"><span><b>'+esc((c.num?'#'+c.num+' ':'')+c.name)+'</b>: now <b>'+esc(SHORT[c.newHolder]||c.newHolder)+'</b> (board: '+esc(SHORT[c.oldHolder]||c.oldHolder||'not on board')+')'+(c.end?' · protected until '+clockTime(c.end):'')+' · '+c.src+' '+clockTime(c.at)+'</span><button data-q="pc-ok">Accept</button><button data-q="pc-no">Ignore</button></div>').join('')+(PC.length>1?'<button data-q="pc-all">Accept all</button>':'')+'</div>';
+  const W=S.watch||[];
+  if(W.length)h+='<div class="qwatch"><span class="lab">Live fights</span>'+W.map((w,i)=>{
+    const ours=(boardOf(w.name)||{}).side==='karma', cosaHeld=!ours&&holderOf(w)===COSA;
+    const btn=cosaHeld?'<button class="qbig k" data-q="w-took">We took it</button><button class="qsm" data-q="w-held">'+esc(short(COSA))+' held it</button><button class="qsm" data-q="w-held">Someone else took it</button>':ours?'<button class="qbig k" data-q="w-held">We held it</button><button class="qsm" data-q="w-cosa">Lost it</button>'
+      :'<button class="qbig k" data-q="w-took">We took it</button><button class="qsm" data-q="w-cosa">'+esc(short(COSA))+' took it</button><button class="qsm" data-q="w-held">They held</button>';
+    return '<div class="qw'+(ours?' ours':'')+(ours&&!S.calm&&now-w.since<60000?' fl':'')+'" data-w="'+i+'"><div class="qn">'+esc((w.num?'#'+w.num+' ':'')+w.name)+'</div><div class="ql">'+(ours?'OURS, DEFEND':cosaHeld?esc(short(COSA)).toUpperCase()+'\'S, UNDER ATTACK':'Held by '+esc(short(holderOf(w))))+' · spotted <span data-we="'+i+'">'+fmt(now-w.since)+'</span> ago</div>'+(w.att&&w.att.length?'<div class="qatt">Top: '+w.att.slice(0,2).map(a=>esc(SHORT[a.fam]||a.fam)+' '+a.pct+'%').join(', ')+'</div>':'')+'<div class="qb">'+btn+'</div></div>';
+  }).join('')+'</div>';
+  return h;
+}
+function quickMain(now){
+  let h='';
+  const run=running(now);
+  const fd=fixMode&&fixId&&S.districts.find(x=>x.id===fixId);
+  if(fd&&!run.some(x=>x.id===fd.id))h+='<div class="qt side-'+fd.side+'" data-id="'+esc(fd.id)+'" style="border-color:var(--amber)"><div class="qn">Fix '+esc(qShort(fd))+'</div><div class="ql">Board has it as '+(fd.side==='karma'?'ours':'theirs ('+esc(SHORT[fd.holder]||fd.holder||'Others')+')')+'</div>'+fixRow(fd)+'</div>';
+  const mids=moveIds(now).split(','),big=run.filter(d=>mids.includes(d.id)||(d.side==='karma'&&['garrison','prep'].includes(status(d,now)))),small=run.filter(d=>!big.includes(d));
+  h+=big.length?'<div class="qtiles">'+big.map(d=>{
+    const st=status(d,now);
+    let b='';
+    if(d.side==='axis')b='<button class="qbig k" data-q="flip">We took it</button><button class="qsm" data-q="skip">Not hitting</button>';
+    else if(st==='prep'||st==='garrison')b='<button class="qbig k" data-q="garr">Garrisoned</button><button class="qsm" data-q="flip">Lost</button><button class="qsm" data-q="plan">Leave empty</button>';
+    else b='<button class="qbig a" data-q="flip">Lost it</button>';
+    b+='<button class="qsm" data-q="m30">-30</button><button class="qsm" data-q="m60">-60</button>';
+    return '<div class="qt side-'+d.side+' st-'+st+(fresh60(d,now,st)?' fl':'')+'" data-id="'+esc(d.id)+'"><div class="qn">'+esc(qShort(d))+'</div><div class="qtime" data-qt>'+qTime(d,st,now)+'</div><div class="ql" data-ql>'+QLABEL[d.side][st]+'</div><div class="qb">'+b+'</div>'+(fixMode?fixRow(d):'')+'</div>';
+  }).join('')+'</div>':(run.length?'':'<div class="qempty">No clocks running. Tap a district below the moment it changes hands.</div>');
+  if(small.length)h+='<div class="qlist"><span class="lab">Other clocks ('+small.length+')</span>'+small.map(d=>{const st=status(d,now),p=estPts(d.num,d);
+    const b=d.side==='axis'?'<button data-q="flip">We took it</button><button data-q="skip">Not hitting</button>':'<button data-q="flip">Lost it</button><button data-q="plan">'+(planOf(d)==='garr'?'Leave empty':'Garrison')+'</button>';
+    return '<div class="qli side-'+d.side+' st-'+st+'" data-id="'+esc(d.id)+'"><span>'+esc(qShort(d))+' <small>'+(d.side==='axis'?esc(short(d.holder))+' · ':'')+p+' pts</small></span><span class="qlt"><span data-qt>'+qTime(d,st,now)+'</span> <small data-ql>'+esc((QLABEL[d.side]||{})[st]||'')+'</small></span><span class="qlb">'+b+'</span>'+(fixMode?fixRow(d):'')+'</div>';}).join('')+'</div>';
+  const ia=idle('axis',now),ik=idle('karma',now);
+  const chip=(d,cls,sub)=>'<button class="qc '+cls+(fixMode&&fixId===d.id?' fixing':'')+'" data-q="'+(fixMode?'fixsel':'flip')+'" data-id="'+esc(d.id)+'">'+esc(d.name)+(sub?'<small>'+esc(sub)+'</small>':'')+'</button>';
+  if(ia.length)h+='<div class="qrow"><span class="lab">'+(fixMode?'Theirs: tap one to fix it':'Theirs, tap when we take it')+'</span>'+ia.map(d=>chip(d,'a',SHORT[d.holder]||d.holder||'')).join('')+'</div>';
+  if(ik.length)h+='<div class="qrow"><span class="lab">'+(fixMode?'Ours: tap one to fix it':'Ours, tap if we lose it')+'</span>'+ik.map(d=>chip(d,'k',status(d,now)==='secure'?'garrisoned':'')).join('')+'</div>';
+  if(fixMode)h+='<div class="qnote">Ours and Theirs set who holds it with no clock. Clear clock stops a timer. Remove takes it off the board (press twice). Undo puts any of these back.</div>';
+  return h;
+}
+let fixMode=false,fixId=null,rmArm=null;
+function qCollapsed(){return !!S.quickCollapsed||(!!pipWin&&!S.qOpenWithPip);}
+function fixRow(d){return '<div class="qfix"><button data-q="fx-ours">Ours</button><button data-q="fx-theirs">Theirs</button><button data-q="fx-clear">Clear clock</button><button class="rm'+(rmArm===d.id?' armed':'')+'" data-q="fx-rm">'+(rmArm===d.id?'Press again':'Remove')+'</button></div>';}
+function fixAct(d,q){
+  if(q==='fx-rm'){if(rmArm!==d.id){rmArm=d.id;setTimeout(()=>{if(rmArm===d.id){rmArm=null;renderQuickAll();}},4000);renderQuickAll();return;}
+    rmArm=null;pushUndo('rm',d);S.districts=S.districts.filter(x=>x!==d);addLog('Removed '+d.name+' from the board');fixId=null;save();render();toast('Removed '+d.name+'. Undo if wrong.');return;}
+  pushUndo(q==='fx-clear'?'clear':'flip',d);
+  if(q==='fx-ours'){if(d.side!=='karma'){d.lastOthers=d.holder;d.side='karma';d.holder='';}d.end=null;d.garr=false;addLog('Fixed: '+d.name+' is ours');}
+  else if(q==='fx-theirs'){if(d.side!=='axis'){const lv=S.reader&&S.reader.live[d.name];d.side='axis';d.holder=(lv&&!isVoidwalkers(lv.h)?lv.h:'')||d.lastOthers||'Other';}d.end=null;d.garr=false;addLog('Fixed: '+d.name+' is theirs ('+d.holder+')');}
+  else if(q==='fx-clear'){d.end=null;d.garr=false;addLog('Fixed: clock cleared on '+d.name);}
+  rmArm=null;save();render();
+}
+function roots(){const a=[$('quick')];if(pipWin&&pipWin.document){const p=pipWin.document.getElementById('quickPip');if(p)a.push(p);}return a;}
+function renderQuickAll(){
+  const now=Date.now();
+  roots().forEach((root,i)=>{
+    const sp=root.querySelector('[data-qspot]');if(sp&&!sp.dataset.built){sp.innerHTML=spotBarHTML();sp.dataset.built='1';}
+    root.querySelector('[data-qtop]').innerHTML=quickTop(now,i>0);
+    root.querySelector('[data-qmain]').innerHTML=quickMain(now);
+  });
+  $('fullView').hidden=!!S.quickOnly;
+  const qm=$('quick');qm.classList.toggle('collapsed',qCollapsed());if(S.quickH&&!qCollapsed()){qm.style.height=S.quickH+'px';qm.classList.add('sized');}else if(!S.quickH){qm.style.height='';qm.classList.remove('sized');}
+  qsigLast=qsignature(now);
+}
+function updateQuickAll(now){
+  const r=raceNow(now);
+  roots().forEach(root=>{
+    root.querySelectorAll('.qt,.qli').forEach(el=>{
+      const d=S.districts.find(x=>x.id===el.dataset.id);if(!d||d.end==null)return;
+      const st=status(d,now);
+      el.className=(el.classList.contains('qli')?'qli':'qt')+' side-'+d.side+' st-'+st+(fresh60(d,now,st)?' fl':'');
+      el.querySelector('[data-qt]').textContent=qTime(d,st,now);
+      el.querySelector('[data-ql]').textContent=(QLABEL[d.side]||{})[st]||'';
+    });
+    root.querySelectorAll('[data-we]').forEach(el=>{const w=(S.watch||[])[+el.dataset.we];if(w)el.textContent=fmt(now-w.since);});
+    const rb=root.querySelector('[data-rec]');if(rb)rb.innerHTML=recHTML(now);
+    const qk=root.querySelector('[data-qk]'),qc=root.querySelector('[data-qc]');
+    if(qk)qk.textContent=dur(r.kT); if(qc)qc.textContent=dur(r.cT);
+  });
+}
+function qClick(e){
+  const b=e.target.closest('[data-q]');if(!b)return;
+  const q=b.dataset.q;
+  if(actx&&actx.state==='suspended')actx.resume();
+  if(q==='undo'){undo();return;}
+  if(q==='pip'){popOut();return;}
+  if(q==='quick'){S.quickOnly=!S.quickOnly;save();renderQuickAll();window.scrollTo(0,0);return;}
+  if(q==='collapse'){if(qCollapsed()){S.quickCollapsed=false;if(pipWin)S.qOpenWithPip=true;}else{S.quickCollapsed=true;S.qOpenWithPip=false;}save();renderQuickAll();return;}
+  if(q==='fixmode'){fixMode=!fixMode;fixId=null;rmArm=null;renderQuickAll();return;}
+  if(q==='fixsel'){const hb=b.closest('[data-id]');fixId=hb?(fixId===hb.dataset.id?null:hb.dataset.id):null;rmArm=null;renderQuickAll();return;}
+  if(q.startsWith('fx-')){const hb=b.closest('[data-id]');const dd=hb&&S.districts.find(x=>x.id===hb.dataset.id);if(dd)fixAct(dd,q);return;}
+  if(q==='map'){applyMap();return;}
+  if(q==='mapx'){S.mapApplied=MAP_ID;save();renderQuickAll();return;}
+  if(q==='spot'){const inp=b.parentElement.querySelector('[data-spotin]');if(inp&&spot(inp.value))inp.value='';return;}
+  if(q==='pc-ok'||q==='pc-no'){const host=b.closest('[data-pc]');const i=+host.dataset.pc;if(q==='pc-ok')acceptChange(i);else ignoreChange(i);return;}
+  if(q==='pc-all'){while(S.reader.pending.length)acceptChange(0);return;}
+  if(q.startsWith('w-')){const host=b.closest('[data-w]');const w=(S.watch||[])[+host.dataset.w];if(w)watchAct(w,q.slice(2));return;}
+  const host=b.closest('[data-id]');if(!host)return;
+  const d=S.districts.find(x=>x.id===host.dataset.id);if(!d)return;
+  const name=d.name, side=d.side;
+  doAct(d,q);
+  if(q==='flip')toast((side==='axis'?'Voidwalkers took ':'Others took ')+name+'. Undo if wrong.');
+  if(q==='skip')toast('Not hitting '+name);
+}
+function qKey(e){if(e.target.matches&&e.target.matches('[data-spotin]')&&e.key==='Enter'){if(spot(e.target.value))e.target.value='';}}
+$('quick').addEventListener('click',qClick);
+(function(){let t=null;try{new ResizeObserver(()=>{const q=$('quick');if(q.classList.contains('collapsed'))return;clearTimeout(t);t=setTimeout(()=>{if(q.style.height){const h=Math.round(q.getBoundingClientRect().height);if(h>=60&&h!==S.quickH){S.quickH=h;q.classList.add('sized');save();}}},400);}).observe($('quick'));}catch(e){}})();
+$('quick').addEventListener('keydown',qKey);
+async function popOut(){
+  if(pipWin){pipWin.focus&&pipWin.focus();return;}
+  if(!('documentPictureInPicture' in window)){toast('Pop out needs Chrome or Edge on a computer. Open the board file from G: in Chrome.');return;}
+  try{
+    pipWin=await window.documentPictureInPicture.requestWindow({width:460,height:640});
+    const doc=pipWin.document;
+    document.querySelectorAll('style,link[rel="stylesheet"]').forEach(n=>doc.head.appendChild(n.cloneNode(true)));
+    const th=document.documentElement.getAttribute('data-theme');if(th)doc.documentElement.setAttribute('data-theme',th);
+    doc.title='War Clock';
+    const box=doc.createElement('section');box.id='quickPip';box.className='quick pip';
+    box.innerHTML='<div data-qtop></div><div class="qspot" data-qspot></div><div data-qmain></div>';
+    doc.body.appendChild(box);
+    box.addEventListener('click',qClick);box.addEventListener('keydown',qKey);
+    pipWin.addEventListener('pagehide',()=>{pipWin=null;S.qOpenWithPip=false;save();renderQuickAll();});
+    renderQuickAll();
+  }catch(e){pipWin=null;toast('Pop out was blocked here. Open the board file from G: in Chrome and press Pop out.');}
+}
+
+// game reader: watches the Roblox window (screen capture) and reads district panels, the Siege tab, the map and the TOP FAMILIES bar. It never clicks or types in the game.
+const TESS={script:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int'};
+if(window.READER_PATHS)Object.assign(TESS,window.READER_PATHS);
+const RDEF={h:[0,0,0.62,0.2],b:[0,0.26,0.5,0.62],t:[0.05,0.02,0.75,0.08],m:[0,0.135,1,0.865]};
+S.reader=Object.assign({interval:2,mapEvery:0,regions:JSON.parse(JSON.stringify(RDEF)),pending:[],live:{}},S.reader||{});
+S.reader.pending=S.reader.pending||[];S.reader.live=S.reader.live||{};if(!S.reader.regions.m)S.reader.regions.m=RDEF.m.slice();if(S.reader.autoMap===undefined)S.reader.autoMap=true;S.reader.scan=S.reader.scan||null;
+let rStream=null,rVideo=null,rWorker=null,rBusy=false,rTimer=null,rFrame=null,rThumbs={},rForce=false,rCand=null,rMisses=0,rLastMapAt=0,rMapPass=null,rIgnore={},rCalSel='h';
+function normN(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
+function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}return p[n];}
+function sim(a,b){a=normN(a);b=normN(b);if(!a||!b)return 0;return 1-lev(a,b)/Math.max(a.length,b.length);}
+function bestMatch(t,list){let best={item:null,score:0};list.forEach(x=>{const s=sim(t,x);if(s>best.score)best={item:x,score:s};});return best;}
+function famList(){const set=new Set(['VOIDWALKERS']);FAM.forEach(f=>{if(f!=='Other')set.add(f);});ATLAS.forEach(a=>{if(a[2]&&a[2]!=='VOIDWALKERS')set.add(a[2]);});S.districts.forEach(d=>{if(d.holder)set.add(d.holder);});Object.values(S.reader.live).forEach(v=>v&&v.h&&v.ok!==false&&set.add(v.h));return [...set];}
+function findFam(text,minScore){
+  const nc=normN(text);let best=null,bs=0;
+  famList().forEach(f=>{const nf=normN(f);if(nf.length<3||nc.length<3)return;let sc=nc.includes(nf)?1:0;
+    if(!sc&&nf.length<=nc.length+2){for(let i=0;i+Math.min(nf.length,nc.length)<=nc.length;i++){const s2=1-lev(nc.substr(i,nf.length),nf)/nf.length;if(s2>sc)sc=s2;}}
+    if(sc>bs||(sc===bs&&best&&nf.length>normN(best).length)){bs=sc;best=f;}});
+  return bs>=(minScore||0.8)?best:null;
+}
+const isVoidwalkers=h=>normN(h)==='VOIDWALKERS', isRAGE=h=>normN(h)===normN(COSA);
+function atlasHolder(name){const l=S.reader.live[name];if(l)return l.h;const a=ATLAS.find(x=>x[1]===name);return a?a[2]:'';}
+function crop(src,r,scale){const W=src.width,H=src.height,x=Math.round(r[0]*W),y=Math.round(r[1]*H),w=Math.max(8,Math.min(W-x,Math.round(r[2]*W))),h=Math.max(8,Math.min(H-y,Math.round(r[3]*H)));
+  const c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);const g=c.getContext('2d');g.drawImage(src,x,y,w,h,0,0,c.width,c.height);
+  const id=g.getImageData(0,0,c.width,c.height),a=id.data;for(let i=0;i<a.length;i+=4){const v=0.299*a[i]+0.587*a[i+1]+0.114*a[i+2];a[i]=a[i+1]=a[i+2]=v;}g.putImageData(id,0,0);return c;}
+function thumb(src,r,tw,thh){tw=tw||24;thh=thh||10;const c=crop(src,r,1),t=document.createElement('canvas');t.width=tw;t.height=thh;const g=t.getContext('2d');g.drawImage(c,0,0,tw,thh);const a=g.getImageData(0,0,tw,thh).data,o=[];for(let i=0;i<a.length;i+=4)o.push(a[i]);return o;}
+function tdiff(a,b){if(!a||!b)return 255;let s=0;for(let i=0;i<a.length;i++)s+=Math.abs(a[i]-b[i]);return s/a.length;}
+function loadTess(){return new Promise((res,rej)=>{if(window.Tesseract)return res();const sc=document.createElement('script');sc.src=TESS.script;sc.onload=()=>res();sc.onerror=()=>rej(new Error('could not load the text reader'));document.head.appendChild(sc);});}
+async function getWorker(){if(rWorker)return rWorker;setStatus('Loading the text reader (first time takes a few seconds)...');await loadTess();rWorker=await Tesseract.createWorker('eng',1,{workerPath:TESS.workerPath,corePath:TESS.corePath,langPath:TESS.langPath});await rWorker.setParameters({tessedit_pageseg_mode:'11'});return rWorker;}
+async function ocr(canvas){const w=await getWorker();const r=await w.recognize(canvas,{},{text:true,blocks:true});return r.data;}
+function getLines(data){if(data.lines&&data.lines.length)return data.lines;const out=[];(data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>out.push(l))));return out;}
+function setStatus(t){const el=$('rStatus');if(el)el.textContent=t;}
+function parseHeader(text){
+  if(!/VESP/i.test(text)||!(/HELD\s*BY/i.test(text)||/TIER/i.test(text)||/TURF/i.test(text)))return null;
+  const lines=text.split('\n').map(x=>x.trim()).filter(Boolean);
+  let best={item:null,score:0},bi=-1;lines.slice(0,5).forEach((l,i)=>{if(/VESP|OVERVIEW/i.test(l))return;const m=bestMatch(l,ATLAS.map(a=>a[1]));if(m.score>best.score){best=m;bi=i;}});
+  const rest=lines.filter((l,i)=>i!==bi&&!/OVERVIEW|ATTACK|SIEGE|RESIDENTS|FORTIFY/i.test(l)).join(' ');
+  let holder=null;rest.replace(/VESPOU?R|TIER\s*\d?|HELD\s*BY|TURF/ig,'|').split('|').map(x=>x.trim()).filter(x=>x.length>=3).forEach(seg=>{if(!holder)holder=findFam(seg,0.8);});
+  if(!holder)holder=findFam(rest.replace(/VESPOU?R|TIER\s*\d?|HELD\s*BY|TURF/ig,' '),0.85);
+  return{name:best.score>=0.72?best.item:null,nameScore:best.score,holder};
+}
+function parseBody(text){
+  const o={};let m=text.match(/PROTECTED\s*(\d{1,2})\s*[:.;]\s*(\d{2})/i);if(m)o.prot=(+m[1])*60+(+m[2]);
+  m=text.match(/GARRISON\s*(\d+)\s*\/\s*(\d+)/i);if(m)o.garr=[+m[1],+m[2]];
+  const lines=text.split('\n').map(x=>x.trim()).filter(Boolean),att=[];
+  const KW=/TOP\s*ATTACK|TOP\s*DEFEND|RESETS|SHARE|CONTRIBUT|MEMBER|HIGHEST|ELIGIBLE|CAPTURES|FAMILY'S/i;
+  if(/TOP\s*ATTACKERS/i.test(text)){
+    let on=false;const pcts=[],nms=[];
+    for(const l of lines){if(/TOP\s*ATTACKERS/i.test(l)){on=true;continue;}if(!on)continue;if(/TOP\s*DEFENDERS|TOP\s*CONTRIBUTORS/i.test(l))break;
+      const pm=l.match(/(\d{1,3}(?:\.\d)?)\s*%/);if(pm&&+pm[1]<=100)pcts.push(+pm[1]);
+      let nm=l.replace(/(\d{1,3}(?:\.\d)?)\s*%/,'').replace(/^\s*\d+\s*[.)]?\s*/,'').trim();nm=nm.split(/\s+/).filter((w,i,arr)=>!(i===0&&w.length<=2&&arr.length>1)).join(' ');
+      if(KW.test(nm)||(nm.match(/[A-Za-z]/g)||[]).length<4)continue;nms.push(findFam(nm,0.75)||nm);}
+    for(let i=0;i<Math.min(pcts.length,nms.length);i++)if(!att.some(x=>normN(x.fam)===normN(nms[i])))att.push({fam:nms[i],pct:pcts[i]});
+  }
+  if(att.length)o.att=att.slice(0,4);
+  if(/TOP\s*DEFENDERS/i.test(text)){let on=false;const def=[];
+    for(const l of lines){if(/TOP\s*DEFENDERS/i.test(l)){on=true;continue;}if(!on)continue;if(/TOP\s*CONTRIBUTORS|TOP\s*ATTACKERS/i.test(l))break;
+      let nm=l.replace(/(\d{1,3}(?:\.\d)?)\s*%/,'').replace(/[\d,.]+\s*$/,'').replace(/^\s*\d+\s*[.)]?\s*/,'').trim();
+      if(KW.test(nm)||(nm.match(/[A-Za-z]/g)||[]).length<4)continue;const f=findFam(nm,0.75);if(f&&!def.some(x=>normN(x.fam)===normN(f)))def.push({fam:f});}
+    if(def.length)o.def=def.slice(0,4);}
+  o.siege=/TOP\s*ATTACKERS/i.test(text);
+  return o;
+}
+function parseTopData(data){
+  const L=getLines(data).map(l=>({t:(l.text||'').trim(),b:l.bbox})),res=[];
+  L.forEach(l=>{const m=l.t.match(/SCORE\s*(\d[\d,]{0,6})/i);if(!m)return;const lh=Math.max(8,l.b.y1-l.b.y0);let best=null,bd=1e9;
+    L.forEach(o=>{if(o===l)return;const dy=l.b.y0-o.b.y1,ov=Math.min(l.b.x1,o.b.x1)-Math.max(l.b.x0,o.b.x0);if(dy>-lh*0.8&&dy<lh*2.5&&ov>0&&o.b.y0<l.b.y0){const f=findFam(o.t,0.8);if(f&&dy<bd){bd=dy;best=f;}}});
+    if(!best)best=findFam(l.t.replace(/SCORE\s*\d+/i,'').replace(/#\d/,''),0.85);
+    if(best)res.push({fam:best,score:+m[1].replace(/,/g,''),x:l.b.x0});});
+  return res.sort((a,b)=>a.x-b.x);
+}
+function parseTop(text){
+  const toks=text.split(/\n|\|/).map(x=>x.trim()).filter(Boolean),res=[];
+  toks.forEach((t,i)=>{const m=t.match(/SCORE\s*(\d[\d,]{0,6})/i);if(!m)return;let fam=null;for(let j=i;j>=Math.max(0,i-3)&&!fam;j--){fam=findFam(toks[j].replace(/SCORE\s*\d+/i,''),0.8);}if(fam)res.push({fam,score:+m[1].replace(/,/g,'')});});
+  return res;
+}
+function applyTop(list,at){
+  if(!list.length)return;const F=S.ffa;let ch=[];
+  list.forEach(x=>{const k=famKey(x.fam);if(!k||k==='VOIDWALKERS')return;if(F.sc[k]!==x.score){F.sc[k]=x.score;ch.push(short(k)+' '+x.score);}});
+  const lead=famKey(list[0].fam);
+  if(!ch.length&&lead===F.lead)return;
+  if(lead!==F.lead){foldTimes(at);addLog('Reader: #1 in Vespera is now '+fname(lead));toast('#1 is now '+fname(lead));beep([[700,.15],[900,.2]]);F.lead=lead;}
+  setRival();if(ch.length)addLog('Reader: scores '+ch.join(', '));save();renderTop(Date.now());
+}
+function queueChange(pc){
+  const key=pc.name+'|'+normN(pc.newHolder);if((rIgnore[key]||0)>Date.now())return;
+  applyChange(pc,true);
+}
+function acceptChange(i){const pc=S.reader.pending[i];if(!pc)return;S.reader.pending.splice(i,1);applyChange(pc,false);}
+function applyChange(pc,auto){
+  undoStack.push({desc:'Reader change '+pc.name,districts:JSON.stringify(S.districts),watch:JSON.stringify(S.watch||[])});
+  const side=isVoidwalkers(pc.newHolder)?'karma':'axis';let d=boardOf(pc.name);
+  if(!d){d={id:'r'+(pc.num||Date.now().toString(36)),num:pc.num,name:pc.name,pts:null,side,holder:'',target:false,end:null,garr:false,note:''};S.districts.push(d);}
+  else if(d.side==='axis')d.lastOthers=d.holder;
+  d.side=side;d.holder=side==='axis'?pc.newHolder:'';d.garr=false;
+  if(pc.end!=null)d.end=pc.end;else if(pc.est)d.end=pc.at+DUR;else d.end=null;
+  if(pc.est&&pc.end==null)d.note=(d.note?d.note+' · ':'')+'clock estimated from a map read';
+  S.reader.live[pc.name]={h:side==='karma'?'VOIDWALKERS':pc.newHolder,at:pc.at};
+  try{noteHolderChange(pc.name,pc.oldHolder,pc.newHolder,pc.at||Date.now());}catch(e){}
+  addLog('Reader: '+pc.name+' now '+pc.newHolder+' (was '+(pc.oldHolder||'not on board')+', from the '+(pc.src||'reader')+')');
+  if(auto){beep([[620,.12],[820,.12]]);toast('Reader: '+pc.name+' now '+(SHORT[pc.newHolder]||pc.newHolder)+'. Undo if wrong.');}
+  S.districts.forEach(x=>prev[x.id]=status(x,Date.now()));save();render();
+}
+function ignoreChange(i){const pc=S.reader.pending[i];if(!pc)return;rIgnore[pc.name+'|'+normN(pc.newHolder)]=Date.now()+10*60000;S.reader.pending.splice(i,1);addLog('Ignored reader change: '+pc.name);save();render();}
+function updateFight(name,att,at){
+  S.watch=S.watch||[];const holder=boardOf(name)?(boardOf(name).side==='karma'?'VOIDWALKERS':boardOf(name).holder):atlasHolder(name);
+  const relevant=isVoidwalkers(holder)||isRAGE(holder)||att.some(a=>isRAGE(a.fam));
+  let w=S.watch.find(x=>x.name===name);
+  if(!w&&!relevant)return;
+  if(!w){const a=ATLAS.find(x=>x[1]===name);w={num:a?a[0]:null,name,since:at,src:'reader'};S.watch.push(w);addLog('Reader: fight on '+name+' (top '+att[0].fam+' '+att[0].pct+'%)');beep([[500,.15],[500,.15]]);}
+  w.att=att;w.attAt=at;
+}
+function applyPanel(p,at){
+  const name=p.name,d=boardOf(name),end=p.prot!=null?at+p.prot*1000:null;
+  const cur=d?(d.side==='karma'?'VOIDWALKERS':d.holder):atlasHolder(name);
+  if(p.holder&&normN(cur)!==normN(p.holder)){
+    if(d||isVoidwalkers(p.holder)||isRAGE(p.holder))queueChange({name,num:d?d.num:(ATLAS.find(x=>x[1]===name)||[])[0],newHolder:p.holder,oldHolder:cur,end,at,src:'panel'});
+    else{noteHolderChange(name,cur,p.holder,at);S.reader.live[name]={h:p.holder,at};}
+  }else if(d){
+    if(end!=null){if(d.end==null||Math.abs(d.end-end)>5000){d.end=end;d.garr=false;addLog('Reader: '+name+' protected '+fmt(end-Date.now()));}}
+    else if(d.end!=null&&d.end>Date.now()+15000){d.end=Date.now();addLog('Reader: '+name+' is no longer protected');}
+    if(p.garr&&d.side==='karma'&&p.garr[0]>0&&!d.garr&&status(d,Date.now())==='garrison'){d.garr=true;addLog('Reader: '+name+' garrison '+p.garr[0]+'/'+p.garr[1]);}
+  }
+  if(p.holder)S.reader.live[name]=S.reader.live[name]||{h:p.holder,at};
+  if(p.att&&p.att.length)updateFight(name,p.att,at);
+  try{if(p.garr&&(p.holder||cur)){S.reader.garrSeen=S.reader.garrSeen||{};S.reader.garrSeen[name]={g:p.garr[0],h:p.holder||cur,at};}
+    if((p.att&&p.att.length)||(p.def&&p.def.length))tiesFromSiege(name,p.holder||cur,p.att,p.def,at);}catch(e){}
+  if(p.dd)applyDD(name,p.dd,p.holder);
+  setStatus('Read '+name+(p.holder?' (held by '+p.holder+')':'')+(p.prot!=null?', protected '+fmt(p.prot*1000):', no protection')+(p.garr?', garrison '+p.garr.join('/'):'')+(p.att?', attackers: '+p.att.map(a=>a.fam+' '+a.pct+'%').join(', '):'')+' at '+clockTime(at)+'.');
+  S.districts.forEach(x=>prev[x.id]=prev[x.id]||status(x,Date.now()));
+  save();render();
+}
+function onPanel(p,at){
+  if(!p.name){setStatus('A district panel is open but the name did not read. Hold still a second, or calibrate.');rForce=true;return;}
+  const end=p.prot!=null?at+p.prot*1000:null,pc=rCand;rCand={name:p.name,holder:p.holder,end};
+  const ok=pc&&pc.name===p.name&&normN(pc.holder)===normN(p.holder)&&((pc.end==null)===(end==null))&&(end==null||Math.abs(end-pc.end)<4000);
+  if(!ok){rForce=true;setStatus('Reading '+p.name+'... (checking it twice)');return;}
+  applyPanel(p,at);
+}
+function autoLocate(data,f){
+  const L=getLines(data),W=f.width,H=f.height;const ln=L.find(l=>/VESP/i.test(l.text)&&/TIER|HELD/i.test(l.text))||L.find(l=>/VESP/i.test(l.text)&&!/TERRITOR/i.test(l.text));
+  if(!ln)return null;const b=ln.bbox,lh=Math.max(10,b.y1-b.y0);
+  const x0=Math.max(0,b.x0-lh)/W,y0=Math.max(0,b.y0-lh*6.5)/H,y1=Math.min(H,b.y1+lh*1.2)/H;
+  return{h:[x0,y0,Math.min(0.7,1-x0),y1-y0],b:[x0,Math.min(0.95,y1+lh*2/H),Math.min(0.5,1-x0),Math.max(0.2,0.95-(y1+lh*2/H))],t:S.reader.regions.t,m:S.reader.regions.m||RDEF.m.slice()};
+}
+let rLineW=[];
+async function lineWorkers(){if(rLineW.length)return rLineW;await loadTess();for(let i=0;i<2;i++){const w=await Tesseract.createWorker('eng',1,{workerPath:TESS.workerPath,corePath:TESS.corePath,langPath:TESS.langPath});await w.setParameters({tessedit_pageseg_mode:'7'});rLineW.push(w);}return rLineW;}
+function rawCanvas(src,r){const W=src.width,H=src.height,x=Math.round(r[0]*W),y=Math.round(r[1]*H),w=Math.max(8,Math.min(W-x,Math.round(r[2]*W))),h=Math.max(8,Math.min(H-y,Math.round(r[3]*H)));const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(src,x,y,w,h,0,0,w,h);return c;}
+function brightMask(c){const s=2,o=document.createElement('canvas');o.width=c.width*s;o.height=c.height*s;const g=o.getContext('2d');g.drawImage(c,0,0,o.width,o.height);const id=g.getImageData(0,0,o.width,o.height),a=id.data;for(let i=0;i<a.length;i+=4){const l=0.299*a[i]+0.587*a[i+1]+0.114*a[i+2],v=(Math.min(a[i],a[i+1],a[i+2])>150&&l>190)?0:255;a[i]=a[i+1]=a[i+2]=v;a[i+3]=255;}g.putImageData(id,0,0);return o;}
+function whiteMask(c){const g=c.getContext('2d'),id=g.getImageData(0,0,c.width,c.height),a=id.data;for(let i=0;i<a.length;i+=4){const mn=Math.min(a[i],a[i+1],a[i+2]),mx=Math.max(a[i],a[i+1],a[i+2]),v=(mn>185&&mx-mn<70)?0:255;a[i]=a[i+1]=a[i+2]=v;a[i+3]=255;}const o=document.createElement('canvas');o.width=c.width;o.height=c.height;o.getContext('2d').putImageData(id,0,0);return o;}
+function scaled(c,x,y,w,h,s){const o=document.createElement('canvas');o.width=Math.max(8,Math.round(w*s));o.height=Math.max(8,Math.round(h*s));const g=o.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.drawImage(c,x,y,w,h,0,0,o.width,o.height);return o;}
+function otsuCanvas(c,mode){const g=c.getContext('2d'),id=g.getImageData(0,0,c.width,c.height),a=id.data,n=a.length/4,L=new Uint8Array(n),hist=new Array(256).fill(0);
+  for(let i=0,j=0;i<a.length;i+=4,j++){const v=Math.round(0.299*a[i]+0.587*a[i+1]+0.114*a[i+2]);L[j]=v;hist[v]++;}
+  let lo=255,hi=0;for(let v=0;v<256;v++)if(hist[v]){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+  if(mode==='otsu'){let sumT=0;for(let t=0;t<256;t++)sumT+=t*hist[t];let wB=0,sumB=0,mx=0,th=128;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sumB+=t*hist[t];const mB=sumB/wB,mF=(sumT-sumB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>mx){mx=v;th=t;}}
+    for(let j=0;j<n;j++){const v=L[j]>th?0:255;a[4*j]=a[4*j+1]=a[4*j+2]=v;}}
+  else if(mode==='bright'){const th=hi-0.32*(hi-lo);for(let j=0;j<n;j++){const v=L[j]>=th?0:255;a[4*j]=a[4*j+1]=a[4*j+2]=v;}}
+  else{const sp=Math.max(1,hi-lo);for(let j=0;j<n;j++){const v=Math.round((L[j]-lo)*255/sp);a[4*j]=a[4*j+1]=a[4*j+2]=v;}}
+  g.putImageData(id,0,0);return c;}
+function famScores(text){const nc=normN(text),out=[];famList().forEach(f=>{const nf=normN(f);if(nf.length<3||nc.length<3)return;let sc=nc.includes(nf)?1:0;if(!sc){const L=Math.min(nf.length,nc.length);for(let i=0;i+L<=nc.length;i++){for(const len of [nf.length-1,nf.length,nf.length+1]){if(len<3||i+len>nc.length+0)continue;const s2=1-lev(nc.substr(i,len),nf)/Math.max(len,nf.length);if(s2>sc)sc=s2;}}if(nc.length<nf.length){const s3=1-lev(nc,nf)/nf.length;if(s3>sc)sc=s3;}}out.push({f,sc,len:nf.length});});return out.sort((a,b)=>b.sc-a.sc);}
+function findFamLoose(text){const r=famScores(text);if(!r.length)return null;const b=r[0],s2=r[1]?r[1].sc:0;return(b.len>=8&&b.sc>=0.68&&b.sc-s2>=0.15)?b.f:null;}
+function famCovers(f,t){const letters=String(t||'').split(/\s+/).filter(w=>w.replace(/[^A-Za-z0-9]/g,'').length>=3).join('').replace(/[^A-Za-z0-9]/g,'').length;return letters>0&&normN(f).length/letters>=0.55;}
+function cleanHolder(t){const s=String(t||'').replace(/[^A-Za-z0-9' ]+/g,' ').split(/\s+/).filter(w=>w.length>=2&&/[A-Za-z]/.test(w)).join(' ').trim();const letters=(s.match(/[A-Za-z]/g)||[]).length;return(letters>=3&&letters/Math.max(1,s.replace(/ /g,'').length)>=0.7)?s:null;}
+function mapWords(data,ox,oy,sc,key){const out=[];getLines(data).forEach((l,li)=>{(l.words&&l.words.length?l.words:[{text:l.text,bbox:l.bbox}]).forEach(w=>{const t=(w.text||'').trim();if(!t)return;out.push({t,x0:ox+w.bbox.x0/sc,x1:ox+w.bbox.x1/sc,y0:oy+w.bbox.y0/sc,y1:oy+w.bbox.y1/sc,line:key+'-'+li});});});return out;}
+function scanNew(at){S.reader.scan={start:at,views:[],seen:{}};}
+function renderScan(){
+  const sc=S.reader.scan,el=$('rCoverage'),st=$('rScanState');if(!el)return;
+  if(!sc||!sc.views.length){el.textContent='No views read yet in this scan.';if(st)st.textContent='';return;}
+  const seen=Object.keys(sc.seen).length,held=Object.values(sc.seen).filter(v=>v&&v.h).length,missing=ATLAS.filter(a=>!(a[1] in sc.seen));
+  if(st)st.textContent=seen+' of 95 found';
+  el.innerHTML='Scan started '+clockTime(sc.start)+'. '+sc.views.map((v,i)=>'View '+(i+1)+' at '+clockTime(v.at)+': '+v.names+' names, '+v.holders+' holders').join('. ')+'.<br><b>'+seen+' of 95 districts found, holders on '+held+'.</b> '+(missing.length?('Still missing: '+missing.slice(0,40).map(a=>'#'+a[0]+' '+esc(a[1])).join(', ')+(missing.length>40?' and '+(missing.length-40)+' more':'')+'. Pan so they show and read again.'):'Every district was read.');
+}
+async function readMap(f,at,manual){
+  const R=S.reader.regions,mr=R.m||RDEF.m;
+  if(!S.reader.scan||at-((S.reader.scan.views.slice(-1)[0]||{}).at||S.reader.scan.start)>20*60000)scanNew(at);
+  const M=rawCanvas(f,mr),WM=whiteMask(M),names=ATLAS.map(a=>a[1]);
+  const worker=await getWorker();
+  // My family view: the game shows only our districts plus "YOUR FAMILY HOLDS N OF 95" and "N MATCHING TERRITORIES"
+  let myFam=null;{const topH=Math.min(0.5,mr[1]+0.3);const tr=await worker.recognize(crop(f,[0,0,1,topH],1.5));const tx=(tr.data.text||'').replace(/\s+/g,' ');
+    const mh=tx.match(/HOLDS\s*(\d{1,3})\s*OF\s*1\d\d/i),mm=tx.match(/(\d{1,3})\s*MATCHING\s*TERRITOR/i);
+    if(mm||/MATCHING\s*TERRITOR/i.test(tx))myFam={n:mh?+mh[1]:(mm?+mm[1]:null)};else if(mh)S.reader.holds={n:+mh[1],at};}
+  // pass 1: district names (white text), 3 x 3 tiles
+  const words=[],nx=3,ny=3,ov=0.12,tw=M.width/nx,th=M.height/ny;let k=0;
+  for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){k++;setStatus('Reading the map: names, part '+k+' of 9...');
+    const x0=Math.max(0,Math.round(ix*tw-tw*ov)),y0=Math.max(0,Math.round(iy*th-th*ov)),x1=Math.min(M.width,Math.round((ix+1)*tw+tw*ov)),y1=Math.min(M.height,Math.round((iy+1)*th+th*ov)),s=2;
+    const r=await worker.recognize(scaled(WM,x0,y0,x1-x0,y1-y0,s),{},{text:true,blocks:true});mapWords(r.data,x0,y0,s,ix+'.'+iy).forEach(w=>words.push(w));}
+  const byLine={};words.forEach(w=>(byLine[w.line]=byLine[w.line]||[]).push(w));
+  const found={};
+  Object.values(byLine).forEach(ln=>{ln.sort((a,b)=>a.x0-b.x0);const segs=[];
+    for(let i=0;i<ln.length;i++)for(let n=1;n<=4&&i+n<=ln.length;n++){const txt=ln.slice(i,i+n).map(x=>x.t).join(' ').replace(/^[^A-Za-z]+/,'');if(txt.length<4)continue;const m=bestMatch(txt,names);if(m.score>=0.82)segs.push({i,n,m,score:m.score+n*0.001});}
+    segs.sort((a,b)=>b.score-a.score);const used=new Set();
+    segs.forEach(sg=>{let clash=false;for(let q=sg.i;q<sg.i+sg.n;q++)if(used.has(q))clash=true;if(clash||found[sg.m.item])return;for(let q=sg.i;q<sg.i+sg.n;q++)used.add(q);
+      const ws=ln.slice(sg.i,sg.i+sg.n);found[sg.m.item]={x0:Math.min(...ws.map(q=>q.x0)),x1:Math.max(...ws.map(q=>q.x1)),y0:Math.min(...ws.map(q=>q.y0)),y1:Math.max(...ws.map(q=>q.y1))};});
+  });
+  // pass 2: holder label under each name, one small read each
+  const LW=await lineWorkers(),list=Object.entries(found),res={};let done=0;
+  async function readOne(w,[name,b]){
+    const lh=Math.max(8,Math.min(40,b.y1-b.y0)),x0=Math.max(0,Math.round(b.x0-lh*1.2)),x1=Math.min(M.width,Math.round(b.x1+lh*0.6)),y0=Math.max(0,Math.round(b.y1+lh*0.1)),y1=Math.min(M.height,Math.round(b.y1+lh*2));
+    if(x1-x0<8||y1-y0<6){res[name]=null;return;}
+    let h=null,raw='';
+    for(const mode of ['otsu','bright','gray']){const c=otsuCanvas(scaled(M,x0,y0,x1-x0,y1-y0,3),mode);const r=await w.recognize(c);const t=(r.data.text||'').replace(/\s+/g,' ').trim();raw=raw||t;h=findFam(t,0.8)||findFamLoose(t);if(h&&!famCovers(h,t))h=null;if(h)break;}
+    res[name]=h?{h,ok:true}:(cleanHolder(raw)?{h:cleanHolder(raw),ok:false}:null);
+    done++;if(done%10===0)setStatus('Reading the map: holders '+done+' of '+list.length+'...');
+  }
+  let qi=0;await Promise.all(LW.map(async w=>{while(qi<list.length){const it=list[qi++];await readOne(w,it);}}));
+  // merge into the scan and the board
+  let held=0,changed=0;const sc=S.reader.scan;
+  if(!myFam&&S.reader.holds&&at-S.reader.holds.at<60000){const N=S.reader.holds.n,kn=list.filter(([nm])=>res[nm]&&isVoidwalkers(res[nm].h)).length;if(list.length&&list.length<=N+1&&kn>=Math.max(1,Math.ceil(list.filter(([nm])=>res[nm]).length*0.8)))myFam={n:N};}
+  if(myFam){const lost=rollCall(list.map(x=>x[0]),myFam.n,at);setStatus('My family view at '+clockTime(at)+': '+list.length+' of '+(myFam.n==null?'?':myFam.n)+' of our districts read'+(lost.added?', '+lost.added+' added to ours':'')+(lost.moved?', '+lost.moved+' no longer ours moved to theirs':'')+(lost.waiting?'. '+lost.waiting:'')+'.');rLastMapAt=at;rMapLastThumb=thumb(f,mr,48,24);save();render();return;}
+  list.forEach(([name])=>{const r=res[name];const prevS=sc.seen[name];sc.seen[name]=r||prevS||null;if(!r)return;held++;
+    if(!r.ok){
+      const d0=boardOf(name),notK=r.h.replace(/[^A-Za-z]/g,'').length>=5&&Math.max(...r.h.split(/\s+/).map(w=>w.replace(/[^A-Za-z]/g,'').length))>=4&&sim(r.h,'VOIDWALKERS')<0.5&&!/N\W*O\W*C\W*T/i.test(r.h);
+      if(d0&&d0.side==='karma'&&notK){S.reader.notOurs=S.reader.notOurs||{};const prevN=S.reader.notOurs[name];
+        if(prevN&&at-prevN.at<15*60000&&at-prevN.at>1000){queueChange({name,num:d0.num,newHolder:r.h,oldHolder:'VOIDWALKERS',end:null,at,src:'map (holder read twice, check the name)'});delete S.reader.notOurs[name];changed++;}
+        else S.reader.notOurs[name]={at,h:r.h};}
+      if(!S.reader.live[name]||!S.reader.live[name].ok)S.reader.live[name]={h:r.h,at,ok:false};return;}
+    if(S.reader.notOurs)delete S.reader.notOurs[name];
+    const d=boardOf(name),cur=d?(d.side==='karma'?'VOIDWALKERS':d.holder):atlasHolder(name);
+    if(normN(cur)!==normN(r.h)){if(d){queueChange({name,num:d.num,newHolder:r.h,oldHolder:cur,end:null,at,src:'map',est:!!rLastMapAt&&at-rLastMapAt<5*60000});changed++;}else{try{noteHolderChange(name,cur,r.h,at);}catch(e){}}}
+    S.reader.live[name]={h:r.h,at,ok:true};
+  });
+  sc.views.push({at,names:list.length,holders:held});if(sc.views.length>8)sc.views=sc.views.slice(-8);
+  rLastMapAt=at;rMapLastThumb=thumb(f,mr,48,24);
+  renderScan();
+  setStatus('Map read at '+clockTime(at)+': '+list.length+' districts in this view, '+held+' holders'+(changed?', '+changed+' board change'+(changed>1?'s':'')+' applied':'')+'.');
+  save();render();
+}
+let rOnMap=false,rMapPrevThumb=null,rMapStill=0,rMapLastThumb=null;
+function rollCall(names,n,at){
+  // union across views read within 3 minutes, so a panned second view adds to the first
+  const R=S.reader;if(!R.roll||at-R.roll.at>3*60000||R.roll.n!==n)R.roll={at,n,seen:{}};R.roll.at=at;names.forEach(x=>R.roll.seen[x]=1);
+  const seen=Object.keys(R.roll.seen);let added=0,moved=0,waiting='';
+  seen.forEach(name=>{const d=boardOf(name);if(!d||d.side!=='karma'){queueChange({name,num:(ATLAS.find(a=>a[1]===name)||[])[0],newHolder:'VOIDWALKERS',oldHolder:d?d.holder:'',end:null,at,src:'My family view'});added++;}S.reader.live[name]={h:'VOIDWALKERS',at,ok:true};});
+  if(n!=null&&seen.length>=n){
+    S.districts.filter(d=>d.side==='karma'&&!R.roll.seen[d.name]).forEach(d=>{pushUndo('flip',d);const lv=S.reader.live[d.name];d.side='axis';d.holder=(lv&&!isVoidwalkers(lv.h)?lv.h:'')||d.lastOthers||'Other';d.garr=false;d.end=null;d.note=(d.note?d.note+' · ':'')+'not in the My family view '+clockTime(at)+', holder to check';addLog('Reader: '+d.name+' is not in the My family view, moved to theirs ('+d.holder+')');moved++;S.reader.live[d.name]={h:d.holder,at,ok:false};});
+    if(moved){beep([[520,.15],[420,.2]]);toast(moved+' district'+(moved>1?'s':'')+' no longer ours. Undo if wrong.');}
+  }else if(n!=null)waiting=(n-seen.length)+' more to find: pan so every district shows';
+  return{added,moved,waiting};
+}
+async function autoMapCheck(f,at){
+  if(!S.reader.autoMap||!rOnMap||rCand)return false;
+  const tm=thumb(f,S.reader.regions.m||RDEF.m,48,24);
+  const still=rMapPrevThumb&&tdiff(tm,rMapPrevThumb)<2.5;rMapPrevThumb=tm;
+  rMapStill=still?rMapStill+1:0;
+  if(rMapStill>=1&&(!rMapLastThumb||tdiff(tm,rMapLastThumb)>5)){await readMap(f,at,false);return true;}
+  return false;
+}
+
+// SEASON screen (City Reign): reads time in first for every family shown, who is earning, turf, and the season countdown.
+const SREG=[0.12,0.08,0.76,0.84];let rSeasonCand=null,rSeasonAt=0;
+const TRX=/(\d{1,2})\s*d\s*(\d{1,2})\s*h\s*(\d{1,2})\s*m\s*(\d{1,2})\s*[s5S]?/i;
+// OCR often reads 0 as O and 1 as t, l or I inside a time like 0d 01h: fix only tokens shaped like a time part.
+function tfix(t){return t.replace(/(^|\s)([0-9OoQDIlt|]{1,2})([dhms])(?=\s|$)/g,(m0,sp,n,u)=>sp+n.replace(/[OoQD]/g,'0').replace(/[Ilt|]/g,'1')+u);}
+function trSec(m){return (+m[1])*86400+(+m[2])*3600+(+m[3])*60+(+m[4]);}
+function parseSeason(data){
+  const L=getLines(data).map(l=>({t:tfix((l.text||'').replace(/\s+/g,' ').trim()),b:l.bbox})).filter(l=>l.t&&l.b);
+  const all=L.map(l=>l.t).join('\n');
+  if(!/CITY\s*REIGN/i.test(all)||!/TIME\s*IN\s*FIRST/i.test(all))return null;
+  const cm=all.match(/#\s*\d+\s*in\s*([A-Za-z][A-Za-z ]{3,20})/i);const city=cm?cm[1].trim():'';
+  const hdr=L.filter(l=>/TIME\s*IN\s*FIRST|RANK\s*FAMILY/i.test(l.t)).sort((a,b)=>a.b.y0-b.b.y0)[0];const hy=hdr?hdr.b.y1:0;
+  const res={city,rows:[],end:null};
+  L.forEach(l=>{const m=l.t.match(TRX);if(!m)return;const sec=trSec(m),cy=(l.b.y0+l.b.y1)/2,lh=Math.max(8,l.b.y1-l.b.y0);
+    if(hdr&&l.b.y1<=hy){if(res.end==null||/ENDS/i.test(l.t))res.end=sec;return;}
+    if(/ENDS/i.test(l.t)){res.end=sec;return;}
+    const same=L.filter(o=>o!==l&&Math.abs((o.b.y0+o.b.y1)/2-cy)<lh*0.8);
+    const tx0=l.b.x0+(l.t.indexOf(m[0])/Math.max(1,l.t.length))*(l.b.x1-l.b.x0);
+    let left=l.t.slice(0,l.t.indexOf(m[0]))+' '+same.filter(o=>o.b.x1<=tx0+4).sort((a,b)=>a.b.x0-b.b.x0).map(o=>o.t).join(' ');
+    const right=l.t.slice(l.t.indexOf(m[0])+m[0].length)+' '+same.filter(o=>o.b.x0>=l.b.x1-4).map(o=>o.t).join(' ');
+    const yours=/YOUR\s*FAMILY/i.test(left);
+    left=left.replace(/YOUR\s*FAMILY/ig,' ').replace(/#\s*\d+/g,' ').replace(/\s+/g,' ').trim();
+    let fam=yours?'VOIDWALKERS':(findFam(left,0.78)||findFamLoose(left));if(!fam){const c=cleanHolder(left);if(c&&c.length>=3)fam=c;}
+    if(!fam)return;
+    res.rows.push({fam:famKey(fam),sec,earn:/EARN/i.test(right),turf:/NO\s*TURF/i.test(right)?false:(/TURF|EARN/i.test(right)?true:null)});});
+  return res;
+}
+function onSeason(p,at){
+  if(p.city&&!/VESP/i.test(p.city)){setStatus('SEASON screen is on '+p.city+'. Open the Vespera tab to update the race.');rSeasonCand=null;return true;}
+  if(!p.rows.length){setStatus('SEASON screen open but no rows read. Hold still a second.');rForce=true;return true;}
+  const key=p.rows.map(r=>r.fam+(r.earn?'*':'')).join('|');
+  const ok=rSeasonCand&&rSeasonCand.key===key&&p.rows.every((r,i)=>Math.abs((r.sec-(rSeasonCand.rows[i].earn?(at-rSeasonCand.at)/1000:0))-rSeasonCand.rows[i].sec)<=20);
+  if(!ok){rSeasonCand={key,rows:p.rows,at};rForce=true;setStatus('Reading the SEASON screen... (checking it twice)');return true;}
+  rSeasonCand=null;if(at-rSeasonAt<45000&&S.ffa.asOf>=rSeasonAt){setStatus('SEASON screen read at '+clockTime(rSeasonAt)+'. Close it to go back to the map.');return true;}
+  const F=S.ffa;foldTimes(at);let lead='';
+  p.rows.forEach(r=>{F.t[r.fam]=r.sec;if(r.earn)lead=r.fam;});
+  const us=p.rows.find(r=>r.fam==='VOIDWALKERS');if(us&&us.turf!=null&&S.kTurf!==us.turf){S.kTurf=us.turf;addLog('Reader: Voidwalkers '+(us.turf?'has a turf':'has no turf')+' (SEASON screen)');}
+  if(p.end!=null)F.end=at+p.end*1000;
+  if(lead!==F.lead)addLog('Reader: #1 in Vespera is now '+(lead?fname(lead):'nobody with a turf')+' (SEASON screen)');
+  F.lead=lead;F.asOf=at;F.est=false;F.note='Read from the SEASON screen at '+clockTime(at)+'.';setRival();rSeasonAt=at;
+  addLog('Reader: SEASON screen '+p.rows.map(r=>short(fname(r.fam))+' '+dur(r.sec)+(r.earn?' earning':'')).join(', '));
+  if(typeof buildUpd==='function')buildUpd();save();render();toast('Race updated from the SEASON screen');beep([[660,.12],[880,.12]]);
+  setStatus('SEASON screen read at '+clockTime(at)+': '+p.rows.length+' families'+(lead?', '+short(fname(lead))+' earning':', nobody earning')+(p.end!=null?', season ends in '+dur(p.end):'')+'.');
+  return true;
+}
+// District panel details (v2.2): bonus, stipend, Gold Bars and strength from OVERVIEW; territory score and its parts when the TIER badge is hovered; connected districts when the DEFENSE % is hovered.
+function eReg(R){const b=R.b,x=Math.min(0.9,b[0]+0.33);return[x,b[1],Math.max(0.05,Math.min(0.36,1-x)),Math.min(0.42,b[3])];}
+const TAGW=['Standard','Small','Large','Grand','Inner ring','Outer ring','Center','Centre','Monument'];
+function parseDD(text){
+  const o={},T=String(text||'');let m;
+  const pl=[...T.matchAll(/(\d{2,3})\s*p[a-z]{1,5}s?\b/gi)].map(x=>+x[1]).filter(v=>v>=10&&v<=200);
+  if(/TERRITORY\s*SCORE/i.test(T)&&pl.length){o.pts=Math.max(...pl);const tg=TAGW.filter(w=>new RegExp(w.replace(' ','\\s*'),'i').test(T));if(tg.length)o.tags=tg.join(', ');if(tg.includes('Monument'))o.mon=true;}
+  T.split('\n').forEach(l=>{const mm=l.match(/\+?\s*(\d{1,3}(?:\.\d)?)\s*%\s*([A-Za-z][A-Za-z ]{4,40})/);if(!mm||o.bt)return;const bm=bestMatch(mm[2].trim(),BTYPES);if(bm.score>=0.8){o.bt=bm.item;o.bp=+mm[1];}});
+  if((m=T.match(/\$\s*([\d,]{4,12})/)))o.stip='$'+m[1];
+  if((m=T.match(/(\d{1,3})\s*Gold\s*Bars?/i))){o.gold=+m[1];o.mon=true;}
+  if((m=T.match(/(\d{1,3}(?:,\d{3})+)\s*\/\s*(\d{1,3}(?:,\d{3})+)(?!\d)/))){o.str=+m[2].replace(/,/g,'');o.strNow=+m[1].replace(/,/g,'');}
+  if(/sabotage|WALL\s*HEALTH|KNOCKOUT\s*RECOVERY/i.test(T)){const F=[['Barricade',/No\s*Barric|No\s*wall/i],['Guard Posts',/No\s*Guard/i],['Clinic',/No\s*Clinic/i],['Apartment Block',/No\s*Apartm/i]],seen=[/Barricade/i,/Guard\s*Po/i,/Clinic/i,/Apartm/i];const built=F.filter((f,i)=>seen[i].test(T)&&!f[1].test(T)).map(f=>f[0]);if(F.every((f,i)=>seen[i].test(T)))o.fort=built.length?built.join(', '):'none';}
+  if((m=T.match(/Connected\s*districts?\s*\(\s*(\d{1,2})\s*\)/i)))o.conn=+m[1];
+  if((m=T.match(/Garrison\s*size\s*\(\s*(\d{1,4})\s*\)\s*\+?\s*(\d{1,3})\s*%/i)))o.gbon=[+m[1],+m[2]];
+  return Object.keys(o).length?o:null;
+}
+function applyDD(name,o,holder){
+  const a=ATLAS.find(x=>x[1]===name);if(!a)return;const n=a[0],cur=S.dd[n]||{},ch=[];
+  ['pts','bt','bp','stip','gold','str','tags','mon','conn','fort'].forEach(k=>{if(o[k]==null)return;if(cur[k]!==o[k]){ch.push(k+' '+(cur[k]==null?'':cur[k]+' > ')+o[k]);cur[k]=o[k];}});
+  if(o.conn!=null)cur.connBy=holder||(S.reader.live[name]&&S.reader.live[name].h)||atlasHolder(name)||'';
+  S.dd[n]=cur;if(ch.length)addLog('Reader: #'+n+' '+name+' district data: '+ch.join(', '));
+  if(o.gbon)addLog('Reader: #'+n+' '+name+' garrison '+o.gbon[0]+' gives +'+o.gbon[1]+'% defense'+(o.conn!=null?', connected '+o.conn+' gives +'+(2*o.conn)+'%':''));
+}
+async function processFrame(f,at,manual){
+  if(rBusy)return;rBusy=true;
+  try{
+    rFrame=f;const R=S.reader.regions;
+    const th=thumb(f,R.h),tb=thumb(f,R.b),tt=thumb(f,R.t),te=thumb(f,eReg(R));
+    const ch=tdiff(th,rThumbs.h)>6||tdiff(tb,rThumbs.b)>6||tdiff(te,rThumbs.e)>6,ct=tdiff(tt,rThumbs.t)>4;
+    rThumbs={h:th,b:tb,t:tt,e:te};
+    if(!manual&&!ch&&!rForce){
+      if(ct&&!rCand)applyTop(parseTopData(await ocr(crop(f,R.t,2))),at);
+      if(await autoMapCheck(f,at))return;
+      if(S.reader.mapEvery>0&&at-rLastMapAt>S.reader.mapEvery*60000&&!rCand)await readMap(f,at,false);
+      return;
+    }
+    rForce=false;
+    let hd=(await ocr(crop(f,R.h,2))).text;let p=parseHeader(hd);
+    if((!p||!p.name)&&/VESP|HELD|TIER|TURF/i.test(hd)){const hd3=(await ocr(crop(f,R.h,3))).text,p3=parseHeader(hd3);if(p3&&(!p||p3.name)){p=p3;hd=hd3;}}
+    if(!p){
+      rCand=null;
+      if(/TERRITORIES|TOP\s*FAMILIES|RESET\s*ZOOM|SEASON|DECREES/i.test(hd)||manual){
+        {const sp=parseSeason(await ocr(crop(f,SREG,1.5)));if(sp){rOnMap=false;onSeason(sp,at);return;}}
+        rSeasonCand=null;rOnMap=true;
+        applyTop(parseTopData(await ocr(crop(f,R.t,2))),at);
+        if(manual||(S.reader.mapEvery>0&&at-rLastMapAt>S.reader.mapEvery*60000)){await readMap(f,at,manual);return;}
+        if(await autoMapCheck(f,at))return;
+        setStatus(S.reader.autoMap?'Map on screen. Hold still a moment and it reads this view.':'Map on screen. Press Capture this view, or open a district.');return;
+      }
+      rOnMap=false;
+      if(rMisses++%4===0){const full=await ocr(crop(f,[0,0,1,1],1));const loc=autoLocate(full,f);if(loc){S.reader.regions=loc;save();rThumbs={};rForce=true;setStatus('Found the district panel and set the read boxes.');return;}}
+      setStatus('Watching. Open a district or the map.');return;
+    }
+    rMisses=0;rOnMap=false;
+    const btx=(await ocr(crop(f,R.b,1.5))).text;Object.assign(p,parseBody(btx));
+    p.dd=parseDD(btx+'\n'+(await ocr(crop(f,eReg(R),1.5))).text+'\n'+(await ocr(brightMask(rawCanvas(f,R.b)))).text);
+    if(manual){if(p.name)applyPanel(p,at);else setStatus('This looks like a district panel but the name did not read.');}
+    else onPanel(p,at);
+  }catch(e){setStatus('Reader problem: '+(e&&e.message||e));}
+  finally{rBusy=false;}
+}
+function grab(){if(!rVideo||!rVideo.videoWidth)return null;const f=document.createElement('canvas');f.width=rVideo.videoWidth;f.height=rVideo.videoHeight;f.getContext('2d').drawImage(rVideo,0,0);return f;}
+async function scanLoop(){if(!rStream)return;const f=grab();if(f)await processFrame(f,Date.now(),false);rTimer=setTimeout(scanLoop,Math.max(1,+S.reader.interval||2)*1000);}
+async function startReader(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){setStatus('Screen capture is not available here. Open the board file from G: in Chrome or Edge.');return;}
+  try{rStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:5},audio:false});}
+  catch(e){rStream=null;setStatus('Capture was not started. Open the board file from G: in Chrome or Edge, press Start, and pick the Roblox window.');return;}
+  rVideo=document.createElement('video');rVideo.muted=true;rVideo.playsInline=true;rVideo.srcObject=rStream;await rVideo.play().catch(()=>{});
+  rStream.getVideoTracks()[0].addEventListener('ended',stopReader);
+  rThumbs={};rForce=true;rCand=null;syncReaderUI();setStatus('Watching the window you picked. Open a district or the map.');getWorker().catch(e=>setStatus('Reader problem: '+e.message));scanLoop();
+}
+function stopReader(){if(rTimer)clearTimeout(rTimer);rTimer=null;if(rStream)rStream.getTracks().forEach(t=>t.stop());rStream=null;rVideo=null;syncReaderUI();setStatus('Stopped.');}
+function syncReaderUI(){const on=!!rStream;$('rStart').hidden=on;$('rStop').hidden=!on;const st=$('rState');st.textContent=on?'Watching':'Off';st.className='rstate '+(on?'on':'off');renderQuickAll();}
+function imgToCanvas(img){const c=document.createElement('canvas');c.width=img.naturalWidth||img.width;c.height=img.naturalHeight||img.height;c.getContext('2d').drawImage(img,0,0);return c;}
+async function readImageFile(file){if(!file||!/^image\//.test(file.type))return;const url=URL.createObjectURL(file);const img=new Image();img.src=url;await img.decode();const c=imgToCanvas(img);URL.revokeObjectURL(url);rThumbs={};await processFrame(c,Date.now(),true);if(!$('rCalBox').hidden)drawCal();}
+if(window.READER_PATHS)window.__wc={ocr,crop,getLines,parseBody,parseTop,parseHeader,regions:()=>S.reader.regions,processFrame,imgToCanvas,state:()=>S};
+$('rStart').onclick=startReader;$('rStop').onclick=stopReader;
+const capView=async()=>{const f=grab()||rFrame;if(!f){setStatus('Start monitoring or read a screenshot of the map first.');return;}if(rBusy){setStatus('Busy, try again in a second.');return;}rBusy=true;try{await readMap(f,Date.now(),true);}catch(e){setStatus('Reader problem: '+e.message);}finally{rBusy=false;}};
+$('rMap').onclick=capView;$('rCap').onclick=capView;
+$('rNewScan').onclick=()=>{scanNew(Date.now());rMapLastThumb=null;save();renderScan();setStatus('New map scan started. Show view 1 (top left).');};
+$('rAutoMap').checked=!!S.reader.autoMap;$('rAutoMap').addEventListener('change',e=>{S.reader.autoMap=e.target.checked;save();});
+renderScan();
+$('rFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';readImageFile(f);});
+document.addEventListener('paste',e=>{const it=[...(e.clipboardData||{}).items||[]].find(x=>x.type&&x.type.startsWith('image/'));if(it){e.preventDefault();readImageFile(it.getAsFile());}});
+$('rInt').value=S.reader.interval;$('rMapEvery').value=S.reader.mapEvery;
+$('rInt').addEventListener('change',e=>{S.reader.interval=Math.min(30,Math.max(1,+e.target.value||2));e.target.value=S.reader.interval;save();});
+$('rMapEvery').addEventListener('change',e=>{S.reader.mapEvery=Math.min(30,Math.max(0,+e.target.value||0));e.target.value=S.reader.mapEvery;save();});
+// calibration
+const CALC={h:'#e0a422',b:'#2ec4a0',t:'#ef5257',m:'#4a9bd6'};let calDrag=null;
+function drawCal(){const cv=$('rCanvas');if(!rFrame){cv.width=600;cv.height=60;const g=cv.getContext('2d');g.fillStyle='#888';g.font='14px sans-serif';g.fillText('Start monitoring or read a screenshot first, then calibrate.',10,35);return;}
+  const W=Math.min(900,cv.parentElement.clientWidth||900),sc=W/rFrame.width;cv.width=W;cv.height=Math.round(rFrame.height*sc);const g=cv.getContext('2d');g.drawImage(rFrame,0,0,cv.width,cv.height);
+  Object.entries(S.reader.regions).forEach(([k,r])=>{g.lineWidth=k===rCalSel?3:1.5;g.strokeStyle=CALC[k];g.strokeRect(r[0]*cv.width,r[1]*cv.height,r[2]*cv.width,r[3]*cv.height);g.fillStyle=CALC[k];g.fillRect((r[0]+r[2])*cv.width-8,(r[1]+r[3])*cv.height-8,8,8);});}
+$('rCal').onclick=()=>{$('rCalBox').hidden=!$('rCalBox').hidden;if(!$('rCalBox').hidden){if(rVideo){const f=grab();if(f)rFrame=f;}drawCal();}};
+$('rCalBox').addEventListener('click',e=>{const b=e.target.closest('[data-cal]');if(!b)return;const v=b.dataset.cal;if(v==='reset'){S.reader.regions=JSON.parse(JSON.stringify(RDEF));save();}else if(v==='m'&&!S.reader.regions.m){S.reader.regions.m=RDEF.m.slice();rCalSel='m';}else if(v==='done'){$('rCalBox').hidden=true;rThumbs={};rForce=true;return;}else rCalSel=v;[...$('rCalBox').querySelectorAll('[data-cal]')].forEach(x=>x.classList.toggle('on',x.dataset.cal===rCalSel));drawCal();});
+$('rCanvas').addEventListener('pointerdown',e=>{const cv=$('rCanvas'),bx=cv.getBoundingClientRect(),x=(e.clientX-bx.left)/bx.width,y=(e.clientY-bx.top)/bx.height,r=S.reader.regions[rCalSel];if(!r)return;
+  const nearCorner=Math.abs(x-(r[0]+r[2]))<0.03&&Math.abs(y-(r[1]+r[3]))<0.04;calDrag={mode:nearCorner?'size':'move',x,y,r0:r.slice()};cv.setPointerCapture(e.pointerId);});
+$('rCanvas').addEventListener('pointermove',e=>{if(!calDrag)return;const cv=$('rCanvas'),bx=cv.getBoundingClientRect(),x=(e.clientX-bx.left)/bx.width,y=(e.clientY-bx.top)/bx.height,r=S.reader.regions[rCalSel],o=calDrag.r0,dx=x-calDrag.x,dy=y-calDrag.y;
+  if(calDrag.mode==='move'){r[0]=Math.min(1-o[2],Math.max(0,o[0]+dx));r[1]=Math.min(1-o[3],Math.max(0,o[1]+dy));}else{r[2]=Math.min(1-o[0],Math.max(0.05,o[2]+dx));r[3]=Math.min(1-o[1],Math.max(0.03,o[3]+dy));}drawCal();});
+$('rCanvas').addEventListener('pointerup',()=>{if(calDrag){calDrag=null;save();}});
+
+
+// ---------- v3.3 district data (locked), bonuses, defense and the next 2 moves ----------
+const BTYPES=['attack power','defense power','stamina regeneration','health regeneration','energy regeneration','crew training speed','takedown damage','boss damage','job cash','job experience','job mastery progress','operation payout','operation speed','property income','property build discount','shop discount','crate luck','item upgrade odds','recruitment luck'];
+// War weight: how much 1% of a bonus is worth next to 1 territory point when the advice ranks moves (our read, not from the game).
+const BW={'attack power':3,'defense power':3,'stamina regeneration':2.5,'health regeneration':2,'energy regeneration':1.5,'crew training speed':1.5,'takedown damage':1,'boss damage':1};
+const BABBR={'attack power':'attack','defense power':'defense','stamina regeneration':'stamina regen','health regeneration':'health regen','energy regeneration':'energy regen','crew training speed':'crew training','job experience':'job XP','job mastery progress':'job mastery','property build discount':'build discount','item upgrade odds':'upgrade odds'};
+// 11/29: monuments at 76 points (our read: Tier 7 base 70 plus 9%); Market Loggia and Hillside Amphitheater bonuses from their map tooltips.
+const DD_SEED={
+ 19:{"pts": 76, "mon": true},
+ 45:{"pts": 76, "mon": true},
+ 68:{"bt": "shop discount", "bp": 7},
+ 70:{"pts": 76, "mon": true},
+ 74:{"pts": 76, "mon": true, "bt": "attack power", "bp": 16},
+ 94:{"pts": 76, "mon": true}};
+const DD_SEED_ID='v1129a';
+const GAME_BONUS_1116='Check our All Bonuses panel in game once we hold districts here: only the two strongest of each type count.';
+function numK(v){const m=String(v==null?'':v).replace(/,/g,'').match(/(-?\d+(?:\.\d+)?)\s*([kKmM])?/);if(!m)return null;let n=parseFloat(m[1]);if(m[2])n*=/k/i.test(m[2])?1e3:1e6;return isFinite(n)?n:null;}
+function cleanDD(v){
+  const o={};
+  if(v.pts!=null&&v.pts!==''){const p=numK(v.pts);if(p!=null)o.pts=Math.round(p);}
+  const bt=String(v.bt||'').toLowerCase().trim(); if(BTYPES.includes(bt))o.bt=bt;
+  if(v.bp!=null&&v.bp!==''){const p=numK(v.bp);if(p!=null)o.bp=Math.round(p*10)/10;}
+  if(v.mon===true||v.mon==='true')o.mon=true;
+  if(v.str!=null&&v.str!==''){const p=numK(v.str);if(p!=null)o.str=Math.round(p);}
+  if(v.stip)o.stip=String(v.stip).slice(0,20);
+  if(v.tags)o.tags=String(v.tags).slice(0,80);
+  if(v.conn!=null&&v.conn!==''){const p=numK(v.conn);if(p!=null)o.conn=Math.round(p);}
+  if(v.gold!=null&&v.gold!==''){const p=numK(v.gold);if(p!=null)o.gold=Math.round(p);}
+  return o;
+}
+if(!S.dd||typeof S.dd!=='object')S.dd={};
+// New readings shipped with the tool fill empty fields only; nothing already entered is overwritten.
+if(S.ddSeed!==DD_SEED_ID){let nf=0;Object.keys(DD_SEED).forEach(k=>{const cur=S.dd[k]||{},add=DD_SEED[k];Object.keys(add).forEach(f=>{if(cur[f]==null||cur[f]===''){cur[f]=add[f];nf++;}});S.dd[k]=cur;});S.ddSeed=DD_SEED_ID;if(nf)(S.log=S.log||[]).push({t:Date.now(),m:'District data: '+nf+' empty fields filled from the 11/21 Vespera scores shipped with this version'});}
+S.ddLocked=true; save();
+function ddOf(num){return (num!=null&&S.dd&&S.dd[num])||{};}
+function ptsOf(d){const x=ddOf(d&&d.num);if(x.pts!=null)return x.pts;return d&&d.pts!=null?d.pts:null;}
+function estPts(num,d){const x=ddOf(num);if(x.pts!=null)return x.pts;if(!d&&num!=null)d=S.districts.find(z=>z.num===num);if(d&&d.pts!=null)return d.pts;return x.mon?76:70;}
+function knownPts(num,d){if(ddOf(num).pts!=null)return true;if(!d&&num!=null)d=S.districts.find(z=>z.num===num);return !!(d&&d.pts!=null);}
+function bShort(x){return x.bt?(BABBR[x.bt]||x.bt)+(x.bp!=null?' +'+x.bp+'%':''):'';}
+function atName(n){const a=ATLAS.find(x=>x[0]===n);return a?a[1]:'District '+n;}
+function kfmt(n){return n>=1e6?(Math.round(n/1e4)/100)+'M':Math.round(n/1000)+'k';}
+function holderNum(num){
+  const a=ATLAS.find(x=>x[0]===num);
+  const d=S.districts.find(x=>x.num===num)||(a&&S.districts.find(x=>x.name===a[1]));
+  if(d)return d.side==='karma'?'VOIDWALKERS':(d.holder||'');
+  return a?(atlasHolder(a[1])||''):'';
+}
+function famNums(f){return ATLAS.map(a=>a[0]).filter(n=>{const h=holderNum(n);return f==='N'?isVoidwalkers(h):isRAGE(h);});}
+function bonusSet(nums){const s={};nums.forEach(n=>{const x=ddOf(n);if(!x.bt||x.bp==null)return;(s[x.bt]=s[x.bt]||[]).push({n,bp:x.bp});});Object.values(s).forEach(l=>l.sort((a,b)=>b.bp-a.bp));return s;}
+// Only the two strongest bonuses of each type count.
+function gainIf(s,t,bp,without){if(!t||bp==null)return 0;const l=(s[t]||[]).filter(e=>e.n!==without);if(l.length<2)return bp;return Math.max(0,bp-l[1].bp);}
+function lossIf(s,n){const x=ddOf(n);if(!x.bt||x.bp==null)return 0;const l=s[x.bt]||[];const i=l.findIndex(e=>e.n===n);if(i<0||i>1)return 0;return x.bp-(l[2]?l[2].bp:0);}
+function bVal(t,pct){return t?pct*(BW[t]||0.5)/2:0;}
+function ctxNow(){
+  const kD=S.districts.filter(d=>d.side==='karma');
+  const ourNums=kD.filter(d=>d.num).map(d=>d.num), rageNums=famNums('R');
+  return{kD,ourNums,rageNums,ours:bonusSet(ourNums),rage:bonusSet(rageNums),gap:ourScore()-rivScore(),k:kD.length,c:rageNums.length,room:CAP-kD.length,rageRoom:rageNums.length<CAP};
+}
+function keepV(d,ctx){const x=ddOf(d.num);return estPts(d.num,d)+bVal(x.bt,lossIf(ctx.ours,d.num))+(x.mon?10:0);}
+function crit(d,ctx){return ctx.gap>0&&ctx.rageRoom&&2*estPts(d.num,d)>=ctx.gap;}
+function keepWhy(d,ctx){
+  const x=ddOf(d.num),p=estPts(d.num,d),parts=[];
+  parts.push((knownPts(d.num,d)?'Worth ':'Worth about ')+p+' pts');
+  const lo=lossIf(ctx.ours,d.num);
+  if(x.bt&&lo>0)parts.push('carries our counted '+bShort(x)+(BW[x.bt]>=3?' (war bonus)':''));
+  else if(x.bt)parts.push(bShort(x)+' (not counted, we have 2 stronger)');
+  if(x.mon)parts.push('monument');
+  if(x.conn!=null)parts.push(x.conn+' connected (+'+(2*x.conn)+'% defense for its garrison)');
+  if(x.gold)parts.push(x.gold+' gold bars every 2 hours');
+  if(crit(d,ctx))parts.push(short(COSA)+' taking it swings '+(2*p)+', more than our '+ctx.gap+' lead: the crown goes with it');
+  return parts.join(', ');
+}
+function dropWhy(d,ctx){return 'Dropping '+d.name+' costs: '+keepWhy(d,ctx)+'. We cannot attack or claim it again for 12 hours.'+(knownPts(d.num,d)&&ddOf(d.num).bt?'':' Its points or bonus are not entered, so this pick is a placeholder: enter our districts\' data so the tool drops the right one.');}
+function pickDrop(ctx,now){
+  const c=ctx.kD.filter(d=>{const s=status(d,now);return s==='held'||s==='secure';}).sort((a,b)=>keepV(a,ctx)-keepV(b,ctx));
+  return c[0]||null;
+}
+function tGain(n,ctx,drop){
+  const h=holderNum(n),x=ddOf(n),p=estPts(n),isR=isRAGE(h);
+  let crown=p+(isR?p:0),bon=0;
+  if(x.bt&&x.bp!=null)bon+=bVal(x.bt,gainIf(ctx.ours,x.bt,x.bp,drop));
+  if(isR&&x.bt&&x.bp!=null)bon+=0.5*bVal(x.bt,lossIf(ctx.rage,n));
+  if(drop!=null){crown-=estPts(drop);bon-=bVal(ddOf(drop).bt,lossIf(ctx.ours,drop));}
+  const str=x.str||null;
+  const fortN=x.fort&&x.fort!=='none'?x.fort.split(',').length:0;
+  return{n,h,isR,p,crown,bon,total:crown+bon-(str?str/100000:0)-fortN*2,str,known:knownPts(n),drop};
+}
+function gainWhy(g,ctx){
+  const x=ddOf(g.n),gap=ctx.gap;let s='';
+  if(g.drop!=null)s+='Net score '+(g.crown>=0?'+':'')+Math.round(g.crown)+(g.isR?' ('+short(COSA)+' loses '+g.p+')':'');
+  else if(g.isR)s+='Score swing '+Math.round(g.crown)+' ('+g.p+' each way'+(g.known?'':', est.')+')';
+  else s+='Adds '+g.p+' to our score'+(g.known?'':' (est.)');
+  if(gap<0)s+=g.crown>-gap?': enough to take the crown':': '+short(COSA)+' still leads by '+Math.round(-gap-g.crown);
+  else if(gap>0)s+=': our lead goes to '+Math.round(gap+g.crown);
+  s+='.';
+  if(x.bt&&x.bp!=null){const gi=gainIf(ctx.ours,x.bt,x.bp,g.drop);s+=gi>0?' Adds '+(BABBR[x.bt]||x.bt)+' +'+gi+'% to our counted bonuses'+(ctx.ourNums.some(n=>!ddOf(n).bt)?' (as far as entered: not all our bonuses are in yet).':'.'):' Its '+bShort(x)+' would not count (we have 2 stronger).';
+    if(g.isR){const lo=lossIf(ctx.rage,g.n);if(lo>0)s+=' '+short(COSA)+' loses '+lo+'% '+(BABBR[x.bt]||x.bt)+'.';}}
+  else s+=' Bonus not entered yet.';
+  if(x.mon)s+=' Monument.';
+  if(g.str)s+=' Strength '+kfmt(g.str)+'.';
+  return s;
+}
+function moves(now){
+  const ctx=ctxNow(),st=d=>status(d,now),M=[];
+  const add=(pri,id,l,t,why,who)=>M.push({pri,id,l,t,why,who});
+  const nameN=d=>(d.num?'#'+d.num+' ':'')+d.name;
+  const dropD=ctx.room>0?null:pickDrop(ctx,now), dropN=dropD?dropD.num:null;
+  if(ctx.k===1)add(2000,ctx.kD[0].id,'hot','Stack the garrison on '+nameN(ctx.kD[0]),(S.kTurf!==false?'Our last district: if it falls we are evicted for 12 hours and lose the turf.':'Our only district in Vespera. Keep it garrisoned (Tier 7 holds 250).'),'Defense lead');
+  const W=S.watch||[];
+  W.forEach(w=>{const d=boardOf(w.name);if(d&&d.side==='karma')add(950+keepV(d,ctx)+(crit(d,ctx)?100:0),d.id,'hot','Defend '+nameN(d),'Under attack. Restock the garrison and heal henchmen there now. '+keepWhy(d,ctx)+'.','Defense lead');});
+  ctx.kD.forEach(d=>{const s=st(d),kv=keepV(d,ctx),cb=crit(d,ctx)?100:0;
+    if(s==='garrison')add(900+kv+cb,d.id,'hot','Garrison now: '+nameN(d),'Protection is gone and it is not marked garrisoned. '+keepWhy(d,ctx)+'.','Defense lead');
+    else if(s==='prep')add(800+kv+cb,d.id,'warn','Garrison '+nameN(d)+' before '+clockTime(d.end),'Protection ends in '+fmt(d.end-now)+'. '+keepWhy(d,ctx)+'.','Defense lead');
+    else if(s==='prot'&&!d.garr&&planOf(d)==='garr')add(520+kv/10+(cb?150:0),d.id,'warn','Station crew on '+nameN(d)+' while it is protected','Protection ends '+clockTime(d.end)+' (in '+fmt(d.end-now)+'). '+keepWhy(d,ctx)+'. Press Garrisoned on its card when it is full.','Defense lead');
+  });
+  S.districts.filter(d=>d.side==='axis'&&!isSis(d.holder)&&d.num).forEach(d=>{
+    const s=st(d);if(s!=='open'&&s!=='soon')return;
+    const isR=d.holder===COSA;if(!isR&&!d.target)return;
+    const g=tGain(d.num,ctx,ctx.room>0?null:dropN), boost=(ctx.gap<0&&g.crown>-ctx.gap)?100:0;
+    if(ctx.room>0){
+      if(s==='open')add(850+g.total+boost,d.id,'hot','Hit now: '+nameN(d),gainWhy(g,ctx)+' Only hit what we can garrison right after.','Attack lead');
+      else add(750+g.total+boost,d.id,'warn','Stage on '+nameN(d)+': opens '+clockTime(d.end),'In '+fmt(d.end-now)+'. '+gainWhy(g,ctx),'Attack lead');
+    }else if(dropD&&g.total>0)add((ctx.gap>0?(s==='open'?650:550):(s==='open'?820:700))+g.total+boost,d.id,s==='open'?'hot':'warn','Free a slot: drop '+nameN(dropD)+', then hit '+nameN(d),'We are at 15, so the game will not start an attack. '+dropWhy(dropD,ctx)+' '+gainWhy(g,ctx),'Boss or Underboss, then Attack lead');
+  });
+  W.forEach(w=>{const d=boardOf(w.name);if(d&&d.side==='karma')return;const h=holderOf(w);if(isSis(h))return;
+    const num=w.num||(ATLAS.find(a=>a[1]===w.name)||[])[0];if(!num)return;
+    const g=tGain(num,ctx,ctx.room>0?null:dropN);
+    if(ctx.room>0)add((isRAGE(h)?780:600)+g.total,'w'+num,'hot',(isRAGE(h)?'Join the fight on #':'Snipe #')+num+' '+w.name,(isRAGE(h)?short(COSA)+'\'s district is under attack: top damage takes it, so make it us. ':'A fight is on it: out-damage the attackers, top damage takes it. ')+gainWhy(g,ctx),'Attack lead');
+    else if(isRAGE(h)&&dropD&&g.total>0)add((ctx.gap>0?640:760)+g.total,'w'+num,'hot','Free a slot, then join the fight on #'+num+' '+w.name,'Drop '+nameN(dropD)+' first. '+dropWhy(dropD,ctx)+' '+gainWhy(g,ctx),'Boss or Underboss, then Attack lead');
+  });
+  if(!ctx.rageRoom)add(420,'regroup','calm','Regroup window: '+short(COSA)+' is at 15','It cannot start an attack until it drops one (its allies and alts still can). Refill stamina and garrison every district'+(ctx.gap<0?', then take the crown back.':'.'),'Everyone');
+  const busy=new Set(S.districts.filter(d=>d.end!=null&&st(d)!=='held').map(d=>d.num));
+  const plan=ATLAS.map(a=>a[0]).filter(n=>{const h=holderNum(n);return h&&h!=='Unclaimed'&&!isVoidwalkers(h)&&!isSis(h)&&!busy.has(n)&&(isRAGE(h)||ctx.room>0||ddOf(n).bt);})
+    .map(n=>tGain(n,ctx,ctx.room>0?null:dropN)).filter(g=>g.total>0).sort((a,b)=>b.total-a.total);
+  plan.slice(0,2).forEach((g,i)=>add(300-i*5+g.total/10,'p'+g.n,'calm',(i?'Or line up ':'Line up the next hit: ')+'#'+g.n+' '+atName(g.n)+' ['+short(g.h)+']'+(ctx.room>0?'':', after dropping '+dropD.name),gainWhy(g,ctx)+' Pick a time, full stamina, hit together.','Attack lead'));
+  ctx.kD.filter(d=>st(d)==='unguarded'&&crit(d,ctx)).sort((a,b)=>keepV(b,ctx)-keepV(a,ctx)).slice(0,1).forEach(d=>add(440+keepV(d,ctx)/10,d.id,'warn','Watch '+nameN(d)+': empty and it could flip first','Left empty by plan. '+keepWhy(d,ctx)+'. If anyone hits it, put men there or switch its plan to Garrison.','Defense lead'));
+  if(ctx.gap<0){const pl=planToFirst();if(pl.steps.length)add(360,'path','calm','Path to first: '+pl.steps.slice(0,1).map(s=>'take from '+short(s.f)).join('')+' next',planText(pl),'Attack lead');}
+  ctx.kD.filter(d=>st(d)==='held'&&planOf(d)==='garr').sort((a,b)=>keepV(b,ctx)-keepV(a,ctx)).slice(0,1).forEach(d=>add(250+keepV(d,ctx)/10,d.id,'calm','Check the garrison on '+nameN(d),'Planned for a garrison but none marked. '+keepWhy(d,ctx)+'.','Defense lead'));
+  M.sort((a,b)=>b.pri-a.pri);
+  const out=[],seen=new Set();for(const m of M){if(seen.has(m.id))continue;seen.add(m.id);out.push(m);if(out.length===2)break;}
+  while(out.length<2)out.push({l:'calm',t:'Hold',why:'Nothing urgent. Refill stamina and keep garrisons full.',who:'Everyone'});
+  return{moves:out,ctx,dropD};
+}
+function moveIds(now){try{return moves(now).moves.map(x=>x.id||'').join(',');}catch(e){return '';}}
+function recHTML(now){
+  const m=moves(now);
+  return '<div class="qr-two">'+m.moves.map((x,i)=>'<div class="qr-now qr-'+x.l+'"><span class="lab">'+(i===0?'Move 1: now':'Move 2: next')+'</span><b>'+esc(x.t)+'</b><span class="mvwhy">'+esc(x.why)+'</span><span class="mvwho">'+esc(x.who)+'</span></div>').join('')+'</div>'+
+    '<div class="qr-goal">Goal: '+esc((GOALS[S.goal||'evict']||'').toLowerCase())+'. Moves are ranked from the clocks, the score gap and the district data. Hands off '+esc(S.friends.join(', ')||'nobody')+'.</div>';
+}
+function movesText(now){const m=moves(now).moves;return '**NEXT 2 MOVES:**\n'+m.map((x,i)=>(i+1)+'. **'+x.t+'** ('+x.who+'). '+x.why).join('\n');}
+
+// Bonuses, defense and key districts panel
+function renderBon(){
+  const el=$('bonBody');if(!el||!$('bonPanel').open)return;
+  const ctx=ctxNow(),now=Date.now();
+  const r1=v=>Math.round(v*10)/10;
+  const pl=(n,cls)=>'<span class="pill '+cls+'">#'+n+' '+esc(atName(n))+' +'+ddOf(n).bp+'%</span>';
+  const cell=(s,t,cls)=>{const l=s[t]||[];if(!l.length)return '<span class="hs">none known</span>';const top=l.slice(0,2),sum=top.reduce((a,e)=>a+e.bp,0);
+    return '<b class="mono">+'+r1(sum)+'%</b> <span class="hs">('+top.length+'/2)</span> '+top.map(e=>pl(e.n,cls)).join('')+(l.length>2?'<br><span class="hs">Spare, not counted:</span> '+l.slice(2).map(e=>pl(e.n,'')).join(''):'');};
+  const types=BTYPES.filter(t=>WARFIRST(t)||ctx.ours[t]||ctx.rage[t]);
+  function WARFIRST(t){return t==='attack power'||t==='defense power';}
+  const kB=ctx.ourNums.filter(n=>ddOf(n).bt).length,kP=ctx.ourNums.filter(n=>ddOf(n).pts!=null).length,cB=ctx.rageNums.filter(n=>ddOf(n).bt).length,cP=ctx.rageNums.filter(n=>ddOf(n).pts!=null).length;
+  const sumK=ctx.ourNums.reduce((a,n)=>a+estPts(n),0),sumC=ctx.rageNums.reduce((a,n)=>a+estPts(n),0);
+  const empty=BTYPES.filter(t=>!(ctx.ours[t]&&ctx.ours[t].length));
+  const lead=ctx.gap>0?'<b>We lead by '+ctx.gap+'.</b> '+(ctx.rageRoom?esc(short(COSA))+' can attack; any district of ours worth more than '+Math.floor(ctx.gap/2)+' pts would flip the crown if it fell. ':esc(short(COSA))+' is at 15 and must drop one before it can attack. '):ctx.gap<0?'<b>'+esc(short(COSA))+' leads by '+(-ctx.gap)+'.</b> '+esc(planText(planToFirst()))+' ':'<b>Tied.</b> ';
+  let h='<p class="rl">'+lead+'</p><p class="help" style="max-width:none">Data entered: our '+ctx.k+' districts, '+kP+' with points and '+kB+' with a bonus; '+esc(short(COSA))+'\'s '+ctx.c+', '+cP+' with points and '+cB+' with a bonus. Score from district data (blanks as 70, monuments 76): Voidwalkers '+sumK+', '+esc(short(COSA))+' '+sumC+'; '+esc(short(COSA))+' on the board now '+rivScore()+'. Only the two strongest bonuses of each type count.</p>';
+  h+='<div class="bgrid"><div><h4>Bonus slots (attack and defense first)</h4><div class="btwrap"><table class="bt"><thead><tr><th>Bonus</th><th>Voidwalkers</th><th>'+esc(short(COSA))+' (known)</th></tr></thead><tbody>'+
+    types.map(t=>'<tr><td>'+(WARFIRST(t)?'<b>'+esc(t)+'</b>':esc(t))+'</td><td>'+cell(ctx.ours,t,'k')+'</td><td>'+cell(ctx.rage,t,'a')+'</td></tr>').join('')+'</tbody></table></div>'+
+    '<p class="help">'+(kB===ctx.k?'Open slots for us: '+(empty.length?esc(empty.map(t=>BABBR[t]||t).join(', ')):'none')+'. ':'Open slots show here once the bonus is entered for all '+ctx.k+' of our districts ('+kB+' so far). ')+esc(GAME_BONUS_1116)+'</p></div>';
+  const ranked=ctx.kD.slice().sort((a,b)=>keepV(b,ctx)-keepV(a,ctx));
+  const dropD=pickDrop(ctx,now);
+  h+='<div><h4>Our districts by value (keep the top, drop from the bottom)</h4><div class="klist">'+ranked.map(d=>{const x=ddOf(d.num),lo=lossIf(ctx.ours,d.num),tags=[];
+      if(x.mon)tags.push('<span class="pill w">Monument</span>');
+      if(x.bt&&lo>0)tags.push('<span class="pill '+(BW[x.bt]>=3?'k':'')+'">'+esc(bShort(x))+' counted</span>');else if(x.bt)tags.push('<span class="pill">'+esc(bShort(x))+' spare</span>');
+      if(crit(d,ctx))tags.push('<span class="pill a">Crown critical</span>');
+      if(!knownPts(d.num,d))tags.push('<span class="pill">pts not entered</span>');
+      return '<div class="kr"><span>'+(d.num?'#'+d.num+' ':'')+esc(d.name)+'</span><span>'+tags.join('')+'</span><span class="kv">'+estPts(d.num,d)+' pts'+(x.conn!=null?' · +'+(2*x.conn)+'% conn':'')+(x.str?' · '+kfmt(x.str):'')+(x.fort?' · fort: '+esc(x.fort):'')+'</span></div>';}).join('')+'</div>'+
+    '<p class="help">'+(dropD?'First to drop if we need a slot: <b>'+esc((dropD.num?'#'+dropD.num+' ':'')+dropD.name)+'</b> (lowest value with no clock running).':'No district without a clock to drop right now.')+' Value = points, plus counted bonus by war weight (attack, defense 3; stamina regen 2.5; health regen 2; energy regen, crew training 1.5; takedown, boss damage 1; the rest 0.5 per 2%), plus 10 for a monument. Crown critical = the top rival taking it would swing more than our lead.</p></div></div>';
+  el.innerHTML=h;
+}
+$('bonPanel').addEventListener('toggle',renderBon);
+setInterval(()=>{if($('bonPanel').open)renderBon();},15000);
+
+// District data editor with lock
+let ddRelock=null,ddRelockAt=0;
+function ddLockUI(){
+  const on=S.ddLocked!==false;
+  $('ddLock').textContent=on?'Unlock to edit':'Lock now';
+  $('ddLock').className='btn'+(on?'':' k');
+  const tag=$('ddLockTag');tag.className='lockst '+(on?'on':'off');
+  tag.textContent=on?'Locked':'Unlocked, relocks in '+fmt(ddRelockAt-Date.now());
+  document.querySelectorAll('#ddBody [data-dd]').forEach(i=>i.disabled=on);
+}
+function ddSetLock(on,why){
+  S.ddLocked=on;clearTimeout(ddRelock);
+  if(!on){ddRelockAt=Date.now()+5*60*1000;ddRelock=setTimeout(()=>ddSetLock(true,'5 minutes without an edit'),5*60*1000);}
+  addLog('District data '+(on?'locked':'unlocked')+(why?' ('+why+')':''));save();ddLockUI();renderLog();
+}
+function renderDD(){
+  if(!$('ddPanel').open)return;
+  const q=$('ddFind').value.trim().toLowerCase().replace(/^#/,''),show=$('ddShow').value,on=S.ddLocked!==false;
+  const rows=ATLAS.filter(a=>{
+    if(q&&!(String(a[0])===q||(/^\d+$/.test(q)&&String(a[0]).startsWith(q))||a[1].toLowerCase().includes(q)))return false;
+    const h=holderNum(a[0]),x=ddOf(a[0]);
+    if(show==='ours')return isVoidwalkers(h);if(show==='rage')return isRAGE(h);
+    if(show==='miss')return x.pts==null;if(show==='has')return Object.keys(x).length>0;return true;});
+  const dis=on?' disabled':'';
+  const inp=(n,f,v,cls,ph,mode)=>'<input data-dd="'+n+'" data-f="'+f+'" class="'+cls+'" value="'+esc(v==null?'':v)+'" placeholder="'+ph+'"'+(mode?' inputmode="'+mode+'"':'')+dis+'>';
+  $('ddBody').innerHTML=rows.map(a=>{const n=a[0],x=ddOf(n),h=holderNum(n);
+    return '<tr><td class="n">'+n+'</td><td>'+esc(a[1])+'</td><td class="hd '+(isVoidwalkers(h)?'hk':isRAGE(h)?'hc':'hs')+'">'+esc(isVoidwalkers(h)?'Voidwalkers':short(h)||'?')+'</td>'+
+      '<td class="w60">'+inp(n,'pts',x.pts,'','80','numeric')+'</td>'+
+      '<td class="w170"><select data-dd="'+n+'" data-f="bt"'+dis+'><option value="">-</option>'+BTYPES.map(t=>'<option'+(x.bt===t?' selected':'')+'>'+t+'</option>').join('')+'</select></td>'+
+      '<td class="w60">'+inp(n,'bp',x.bp,'','%','decimal')+'</td>'+
+      '<td><input type="checkbox" data-dd="'+n+'" data-f="mon"'+(x.mon?' checked':'')+dis+' aria-label="Monument"></td>'+
+      '<td class="w90">'+inp(n,'str',x.str?kfmt(x.str):'','','520k')+'</td>'+
+      '<td class="w90">'+inp(n,'stip',x.stip,'','$12M')+'</td>'+
+      '<td class="w60">'+inp(n,'gold',x.gold,'','0','numeric')+'</td>'+
+      '<td class="w60">'+inp(n,'conn',x.conn,'','9','numeric')+'</td>'+
+      '<td>'+inp(n,'tags',x.tags,'','Inner ring')+'</td></tr>';}).join('');
+  const all=ATLAS.length,withP=ATLAS.filter(a=>ddOf(a[0]).pts!=null).length,withB=ATLAS.filter(a=>ddOf(a[0]).bt).length;
+  $('ddCount').textContent=withP+' of '+all+' with points, '+withB+' with a bonus';
+  ddLockUI();
+}
+let ddRefresh=null;
+function ddEdit(e){
+  const i=e.target.closest('[data-dd]');if(!i)return;
+  if(S.ddLocked!==false){ddLockUI();return;}
+  const n=+i.dataset.dd,f=i.dataset.f,cur=Object.assign({},ddOf(n));
+  cur[f]=i.type==='checkbox'?i.checked:i.value;
+  const o=cleanDD(cur);
+  if(Object.keys(o).length)S.dd[n]=o;else delete S.dd[n];
+  save();
+  clearTimeout(ddRelock);ddRelockAt=Date.now()+5*60*1000;ddRelock=setTimeout(()=>ddSetLock(true,'5 minutes without an edit'),5*60*1000);
+  clearTimeout(ddRefresh);ddRefresh=setTimeout(()=>{render();const c=$('ddCount');if(c){const all=ATLAS.length;c.textContent=ATLAS.filter(a=>ddOf(a[0]).pts!=null).length+' of '+all+' with points, '+ATLAS.filter(a=>ddOf(a[0]).bt).length+' with a bonus';}},600);
+}
+$('ddBody').addEventListener('input',ddEdit);
+$('ddBody').addEventListener('change',e=>{ddEdit(e);const i=e.target.closest('[data-f="str"]');if(i&&S.ddLocked===false){const x=ddOf(+i.dataset.dd);i.value=x.str?kfmt(x.str):'';}});
+$('ddLock').onclick=()=>ddSetLock(S.ddLocked===false,S.ddLocked===false?'by hand':'');
+$('ddPanel').addEventListener('toggle',renderDD);
+$('ddFind').addEventListener('input',renderDD);
+$('ddShow').addEventListener('change',renderDD);
+setInterval(()=>{if(S.ddLocked===false)ddLockUI();},1000);
+
+// ---------- v4.0 free-for-all: race against every family, friendly list, rival, garrison plan ----------
+const FRIENDS_DEFAULT=["Eternal Problem", "Peckers", "Night Raid", "GOdFather", "MOB TIES", "Roses", "Underworld I", "Underworld II"];
+// Vespera TOP FAMILIES 11/29 (observed, scores only). No Vespera SEASON reading yet; nothing runs until one is entered.
+const FFA0={asOf:Date.UTC(2026,10,30,0,0,0),lead:'',t:{},sc:{'Roses':1095,'Underworld II':931,'Underworld I':920,'The New World Order':846},end:SEASON_END,est:true,
+  note:'Roses, UW II and UW I from the 11/29 TOP FAMILIES bar. New World Order 846 is an estimate (11 districts at 70 plus Oath Hall at 76). No SEASON reading for Vespera yet.'};
+if(!Array.isArray(S.friends))S.friends=FRIENDS_DEFAULT.slice();
+SIS=S.friends;
+if(!S.ffa||typeof S.ffa!=='object'||!S.ffa.t)S.ffa=JSON.parse(JSON.stringify(FFA0));
+function rivScore(){return (S.ffa.sc&&S.ffa.sc[COSA])||0;}
+function setRival(){COSA='The New World Order';}
+setRival();
+function scoreOf(f){return f==='VOIDWALKERS'?ourScore():(S.ffa.sc[f]!=null?S.ffa.sc[f]:null);}
+function adjScore(f,delta){if(!f||f==='VOIDWALKERS'||isVoidwalkers(f))return;const k=famKey(f);if(S.ffa.sc[k]==null)return;S.ffa.sc[k]=Math.max(0,S.ffa.sc[k]+delta);setRival();}
+// When a district changes hands on the board, move its points between the families' scores so the gap stays live.
+function onFlip(d,fromFam,toFam){const p=estPts(d.num,d);if(fromFam&&!isVoidwalkers(fromFam))adjScore(fromFam,-p);if(toFam&&!isVoidwalkers(toFam))adjScore(toFam,p);}
+function planOf(d){return d.plan||(ddOf(d.num).mon?'garr':'empty');}
+function fresh60(d,now,st){if(S.calm)return false;if(st!=='open'&&st!=='garrison')return false;return d.end!=null&&now-d.end<60000;}
+function famCounts(){const c={};ATLAS.forEach(a=>{const h=holderNum(a[0]);if(!h)return;const k=famKey(h);c[k]=(c[k]||0)+1;});return c;}
+function planToFirst(){
+  const F=S.ffa,cnt=famCounts(),k=cnt.VOIDWALKERS||0;let us=ourScore();const sc={};
+  Object.keys(cnt).forEach(f=>{if(f==='VOIDWALKERS'||f==='Unclaimed')return;sc[f]=F.sc[f]!=null?F.sc[f]:cnt[f]*70;});
+  Object.keys(F.sc).forEach(f=>{if(f!=='VOIDWALKERS'&&sc[f]==null)sc[f]=F.sc[f];});
+  const avg=f=>F.sc[f]!=null&&cnt[f]?F.sc[f]/cnt[f]:70;
+  const mx=s=>{let m=0,w='';Object.keys(s).forEach(f=>{if(s[f]>m){m=s[f];w=f;}});return{m,w};};
+  const steps=[],left=Object.assign({},cnt),room=Math.max(0,CAP-k);
+  for(let i=0;i<room;i++){let best=null;Object.keys(sc).forEach(f=>{if(isSis(f)||!(left[f]>0))return;const a=avg(f),s2=Object.assign({},sc);s2[f]-=a;const t=mx(s2),m=(us+a)-t.m;if(!best||m>best.m)best={f,a,m,next:t.w};});
+    if(!best)break;us+=best.a;sc[best.f]-=best.a;left[best.f]--;steps.push(best);}
+  const now0=mx(Object.assign({},F.sc,{VOIDWALKERS:undefined}));
+  return{steps,first:steps.findIndex(s=>s.m>0),final:steps.length?steps[steps.length-1]:null,k,room,us0:ourScore(),top0:now0};
+}
+function planText(p){
+  if(!p.steps.length)return p.k>=CAP?'We are at 15. To climb, drop our lowest value district and take one from the leader (net about +'+Math.round(2*70-70)+' against it).':'No targets left outside the hands-off list.';
+  const g={};const order=[];p.steps.forEach(s=>{if(!g[s.f]){g[s.f]=0;order.push(s.f);}g[s.f]++;});
+  let t='Take '+order.map(f=>g[f]+' from '+short(f)).join(', ')+' ('+p.steps.length+' of our '+p.room+' open slots). ';
+  if(p.first>=0)t+='We go first after capture '+(p.first+1)+', and at '+(p.k+p.steps.length)+' districts we lead '+short(p.final.next)+' by about '+Math.round(p.final.m)+'.';
+  else t+='Even then we trail '+short(p.final.next)+' by about '+Math.round(-p.final.m)+': we also need swaps (drop a low district, take a leader\'s).';
+  return t;
+}
+function ourScore(){return S.districts.filter(d=>d.side==='karma').reduce((a,d)=>a+estPts(d.num,d),0);}
+function ourKnown(){const ds=S.districts.filter(d=>d.side==='karma');return ds.filter(d=>knownPts(d.num,d)).length+' of '+ds.length;}
+function buildUpd(){
+  const F=S.ffa,fams=['VOIDWALKERS'].concat(RFAM.filter(f=>f!=='VOIDWALKERS'));Object.keys(F.t).concat(Object.keys(F.sc)).forEach(f=>{if(!fams.includes(f))fams.push(f);});
+  $('uRows').innerHTML='<div class="urow uhead"><span>Family</span><span>Time in first</span><span>Score</span></div>'+fams.map((f,i)=>'<div class="urow"><span>'+(f==='VOIDWALKERS'?'<b>Voidwalkers</b>':esc(f))+'</span><input data-ut="'+esc(f)+'" placeholder="0d 18h 34m 32s"><input data-us="'+esc(f)+'" inputmode="numeric" placeholder="'+(F.sc[f]!=null?F.sc[f]:'')+'"></div>').join('')+
+    '<div class="urow"><input id="uNewFam" placeholder="Another family" list="famList"><input id="uNewT" placeholder="time"><input id="uNewS" inputmode="numeric" placeholder="score"></div>';
+  $('uLead').innerHTML='<option value="">Nobody with a turf</option>'+fams.map(f=>'<option value="'+esc(f)+'"'+(F.lead===f?' selected':'')+'>'+(f==='VOIDWALKERS'?'Voidwalkers':esc(f))+'</option>').join('');
+  $('famList').innerHTML=FAM.map(f=>'<option value="'+esc(f)+'"></option>').join('');
+}
+function foldTimes(now){const F=S.ffa,r=raceNow(now);F.t=r.t;F.asOf=now;}
+$('uSave').onclick=()=>{
+  const now=Date.now(),F=S.ffa;foldTimes(now);
+  document.querySelectorAll('#uRows [data-ut]').forEach(i=>{const v=parseDur(i.value);if(v!=null)F.t[i.dataset.ut]=v;});
+  document.querySelectorAll('#uRows [data-us]').forEach(i=>{const v=i.value.trim();if(v!==''&&!isNaN(+v.replace(/,/g,'')))F.sc[i.dataset.us]=+v.replace(/,/g,'');});
+  const nf=$('uNewFam').value.trim();if(nf){const k=famKey(nf),tv=parseDur($('uNewT').value),sv=$('uNewS').value.trim();if(tv!=null)F.t[k]=tv;if(sv!==''&&!isNaN(+sv.replace(/,/g,'')))F.sc[k]=+sv.replace(/,/g,'');}
+  const en=parseDur($('uE').value);if(en!=null)F.end=now+en*1000;
+  const nl=$('uLead').value;if(nl!==F.lead)addLog('#1 in Vespera is now '+(nl==='VOIDWALKERS'?'Voidwalkers':nl||'nobody with a turf'));
+  F.lead=nl;F.asOf=now;F.est=false;F.note='';setRival();
+  $('uE').value='';buildUpd();addLog('Race reading saved');save();render();toast('Race updated');
+};
+// friendly families editor
+function syncFriends(){$('friendsIn').value=S.friends.join(', ');}
+$('friendsIn').addEventListener('change',()=>{S.friends=$('friendsIn').value.split(',').map(x=>x.trim()).filter(Boolean);SIS=S.friends;setRival();addLog('Hands off: '+(S.friends.join(', ')||'nobody'));save();render();});
+$('tgCalm').onclick=()=>{S.calm=!S.calm;save();syncCalm();render();renderQuickAll();};
+function syncCalm(){$('tgCalm').setAttribute('aria-pressed',S.calm?'true':'false');$('tgCalm').textContent=S.calm?'Calm mode: on':'Calm mode: off';}
+syncFriends();syncCalm();buildUpd();
+
+// districts drawer
+let dFilter='all';
+function dInfo(num,name,now){
+  const d=S.districts.find(x=>x.name===name);
+  if(d){
+    const st=status(d,now);
+    const who=d.side==='karma'?'VOIDWALKERS':(d.holder||'Others');
+    const stTxt={prot:'protected '+fmt(d.end-now),soon:'opens in '+fmt(d.end-now),open:'OPEN',prep:'protection ends '+fmt(d.end-now),garrison:'GARRISON NOW',held:'',secure:'garrisoned'}[st]||'';
+    return{who,cls:d.side==='karma'?'k':d.holder===COSA?'c':'',st:stTxt,clock:d.end!=null&&!['held','secure'].includes(st)};
+  }
+  const lv=S.reader&&S.reader.live[name],a=ATLAS.find(x=>x[1]===name);const h=lv?lv.h:(a?a[2]:'');
+  const tag=lv?(lv.ok===false?' (read '+clockTime(lv.at)+', check)':' (read '+clockTime(lv.at)+')'):' (last map)';
+  return{who:h?(h+tag):'holder not seen yet',cls:isRAGE(h)?'c':isVoidwalkers(h)?'k':'',st:'',clock:false};
+}
+function renderDrawer(){
+  if($('drawer').hidden)return;
+  const now=Date.now(), q=$('dSearch').value.trim().toLowerCase().replace(/^#/,'');
+  const fights=new Set((S.watch||[]).map(w=>w.name));
+  const rows=ATLAS.filter(a=>{
+    if(q&&!(String(a[0])===q||String(a[0]).startsWith(q)&&/^\d+$/.test(q)||a[1].toLowerCase().includes(q)))return false;
+    const i=dInfo(a[0],a[1],now);
+    if(dFilter==='karma')return i.cls==='k';
+    if(dFilter==='cosa')return i.cls==='c';
+    if(dFilter==='clock')return i.clock;
+    return true;
+  });
+  $('dList').innerHTML=rows.length?rows.map(a=>{
+    const i=dInfo(a[0],a[1],now);
+    return '<div class="drow"><span class="dnum">'+a[0]+'</span><button class="dname" data-copy="#'+a[0]+' '+esc(a[1])+'">'+esc(a[1])+'</button>'+
+      '<button class="dfight" data-dfight="'+a[0]+'">'+(fights.has(a[1])?'On watch':'Fight')+'</button>'+
+      '<span class="dsub '+i.cls+'">'+esc(SHORT[i.who]||i.who)+(i.st?' · '+esc(i.st):'')+(ddOf(a[0]).pts!=null?' · '+ddOf(a[0]).pts+' pts':'')+(ddOf(a[0]).bt?' · '+esc(bShort(ddOf(a[0]))):'')+(ddOf(a[0]).mon?' · monument':'')+'</span></div>';
+  }).join(''):'<div class="empty" style="padding:10px">No district matches.</div>';
+}
+function openDrawer(open){
+  $('drawer').hidden=!open;$('dBtn').hidden=open;$('dBtn').setAttribute('aria-expanded',open?'true':'false');
+  if(open){renderDrawer();$('dSearch').focus();}
+}
+$('dBtn').onclick=()=>openDrawer(true);
+$('dClose').onclick=()=>openDrawer(false);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('drawer').hidden)openDrawer(false);});
+$('dSearch').addEventListener('input',renderDrawer);
+$('dFilt').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;dFilter=b.dataset.f;[...$('dFilt').children].forEach(x=>x.classList.toggle('on',x===b));renderDrawer();});
+$('dList').addEventListener('click',async e=>{
+  const c=e.target.closest('[data-copy]');
+  if(c){const t=c.dataset.copy;try{await navigator.clipboard.writeText(t);toast('Copied '+t);}catch(err){$('dSearch').value=t;$('dSearch').select();toast('Copy blocked. Press Ctrl+C');}return;}
+  const f=e.target.closest('[data-dfight]');
+  if(f){spot(f.dataset.dfight);renderDrawer();}
+});
+setInterval(()=>{if(!$('drawer').hidden&&document.activeElement!==$('dSearch')&&!$('dList').matches(':hover'))renderDrawer();},1000);
+
+let tt=null;
+function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2600);}
+
+if(S.mapApplied!==MAP_ID){const newer=Object.values((S.reader&&S.reader.live)||{}).some(v=>v&&v.at>ASOF2);if(newer){S.mapApplied=MAP_ID;}else{try{applyMap();}catch(e){}}}
+if(S.reader&&S.reader.pending&&S.reader.pending.length){const keep=S.reader.pending.filter(p=>Date.now()-p.at<30*60000);S.reader.pending=[];keep.forEach(p=>{try{applyChange(p,false);}catch(e){}});}
+
+// who works with who (our read): evidence from what the reader sees, plus manual entries
+function isKnownFam(f){const n=normN(f);return n==='VOIDWALKERS'||famList().some(x=>normN(x)===n);}
+function addTie(a,b,w,why,at,dk){if(!a||!b||!isKnownFam(a)||!isKnownFam(b))return;const A=famKey(a),B=famKey(b);if(normN(A)===normN(B))return;
+  S.ties=S.ties||[];at=at||Date.now();if(dk&&S.ties.some(t=>t.dk===dk&&Math.abs(at-t.at)<60*60000))return;
+  S.ties.push({a:A,b:B,w,why,at,dk:dk||''});if(S.ties.length>800)S.ties=S.ties.slice(-800);}
+function tiesFromSiege(name,holder,att,def,at){
+  const H=holder?famKey(holder):'';att=att||[];def=def||[];
+  att.forEach(x=>{if(H&&normN(x.fam)!==normN(H))addTie(x.fam,H,-2,'attacking '+name,at,'f|'+name+'|'+normN(x.fam));});
+  for(let i=0;i<att.length;i++)for(let j=i+1;j<att.length;j++)addTie(att[i].fam,att[j].fam,1,'both in Top Attackers on '+name+(H?' ('+short(fname(H))+')':''),at,'c|'+name+'|'+[normN(att[i].fam),normN(att[j].fam)].sort().join());
+  def.forEach(x=>{if(H&&normN(x.fam)!==normN(H))addTie(x.fam,H,3,'in Top Defenders on '+short(fname(H))+(/s$/i.test(short(fname(H)))?'\' ':'\'s ')+name,at,'d|'+name+'|'+normN(x.fam));
+    att.forEach(y=>{if(normN(y.fam)!==normN(x.fam))addTie(x.fam,y.fam,-1,'opposite sides on '+name,at,'o|'+name+'|'+[normN(x.fam),normN(y.fam)].sort().join());});});
+}
+function noteHolderChange(name,oldH,newH,at){
+  if(!oldH||!newH||normN(oldH)===normN(newH)||/UNCLAIMED|OTHER/.test(normN(oldH)))return;
+  const g=(S.reader.garrSeen||{})[name];
+  if(g&&normN(g.h)===normN(oldH)&&at-g.at<45*60000&&g.g===0)addTie(oldH,newH,2,name+' went from '+short(fname(famKey(oldH)))+' to '+short(fname(famKey(newH)))+' right after its garrison read 0 (possible handover)',at,'h|'+name+'|'+Math.round(at/60000));
+  else addTie(oldH,newH,-1,short(fname(famKey(newH)))+' took '+name+' from '+short(fname(famKey(oldH))),at,'t|'+name+'|'+Math.round(at/60000));
+}
+function tieSide(f){const k=famKey(f);if(normN(k)==='VOIDWALKERS'||isSis(k))return'ours';if(ENEMIES.some(e=>normN(e)===normN(k)))return'theirs';return'';}
+function sisterScore(a,b){const x=normN(a),y=normN(b);if(normN(famKey(a))===normN(famKey(b))||x.length<5||y.length<5)return 0;if(x.includes(y)||y.includes(x))return 2;
+  for(let L=6,i=0;i+L<=x.length;i++)if(y.includes(x.substr(i,L)))return 2;return 0;}
+let tieClearArm=0;
+function renderTies(){
+  const el=$('tiesBody');if(!el)return;const now=Date.now(),hrs=+(S.tieWin==null?24:S.tieWin),win=hrs?hrs*3600000:Infinity;
+  const fn=f=>short(fname(f)),P={},pk=(a,b)=>a<b?a+'||'+b:b+'||'+a;
+  (S.ties||[]).filter(t=>now-t.at<win).forEach(t=>{const k=pk(t.a,t.b);const p=P[k]=P[k]||{a:t.a,b:t.b,s:0,ev:[]};p.s+=t.w;p.ev.push(t);});
+  const fl=famList();fl.forEach((x,i)=>fl.slice(i+1).forEach(y=>{const sc=sisterScore(x,y);if(!sc)return;const a=famKey(x),b=famKey(y),k=pk(a,b);const p=P[k]=P[k]||{a,b,s:0,ev:[]};p.s+=sc;p.ev.push({w:sc,why:'similar names (same-owner families must look linked)',at:0});}));
+  const rows=Object.values(P).filter(p=>p.s!==0).sort((x,y)=>Math.abs(y.s)-Math.abs(x.s));
+  const lab=v=>v>=4?'<span class="good">Likely together</span>':v>=2?'<span class="warn">Maybe together</span>':v<=-3?'<span class="bad">Fighting</span>':'<span class="muted">Not clear</span>';
+  const cross=rows.filter(p=>p.s>=2&&tieSide(p.a)&&tieSide(p.b)&&tieSide(p.a)!==tieSide(p.b));
+  const lean={};rows.forEach(p=>[[p.a,p.b],[p.b,p.a]].forEach(([x,y])=>{if(tieSide(x))return;const sy=tieSide(y);if(!sy)return;lean[x]=lean[x]||0;lean[x]+=sy==='ours'?p.s:-p.s;}));
+  let h='';
+  if(cross.length)h+='<p class="rl"><b class="bad">Watch:</b> '+cross.map(p=>'<b>'+esc(fn(p.a))+'</b> ('+tieSide(p.a)+') shows ties to <b>'+esc(fn(p.b))+'</b> ('+tieSide(p.b)+'), score '+p.s).join('; ')+'.</p>';
+  const lk=Object.keys(lean);
+  if(lk.length)h+='<p class="rl"><b>Families not placed yet:</b> '+lk.sort((a,b)=>Math.abs(lean[b])-Math.abs(lean[a])).map(f=>'<b>'+esc(fn(f))+'</b> '+(lean[f]>=3?'<span class="good">leans our way</span>':lean[f]<=-3?'<span class="bad">leans their way</span>':'<span class="muted">not clear</span>')+' <span class="mono">('+(lean[f]>0?'+':'')+lean[f]+')</span>').join(', ')+'.</p>';
+  if(!rows.length)h+='<p class="help">No evidence yet. Turn on the game reader and open district panels and their SIEGE tab during fights, or add what you see in chat with the buttons above.</p>';
+  else h+='<div class="klist">'+rows.slice(0,30).map(p=>{const ev=p.ev.slice().sort((x,y)=>y.at-x.at),last=ev[0];
+    return '<div class="kr"><span><b>'+esc(fn(p.a))+'</b> and <b>'+esc(fn(p.b))+'</b>: '+lab(p.s)+'<br><small class="muted">'+ev.slice(0,3).map(e=>esc(e.why)+(e.at?' ('+clockTime(e.at)+')':'')).join(' · ')+(ev.length>3?' · +'+(ev.length-3)+' more':'')+'</small></span><span class="kv">'+(p.s>0?'+':'')+p.s+' · '+ev.length+'</span></div>';}).join('')+'</div>';
+  h+='<p class="help" style="max-width:none">Points (our read): defending someone else\'s district +3, district handed over with an empty garrison +2, similar names +2, attacking side by side +1, captured from them -1, opposite sides of a fight -1, attacking their district -2, your entries +3 or -3. Likely together at +4, fighting at -3 or lower.</p>';
+  el.innerHTML=h;
+}
+function initTies(){
+  const A=$('tieA'),B=$('tieB');if(!A)return;const opts=['VOIDWALKERS'].concat(famList().filter(f=>normN(f)!=='VOIDWALKERS'));
+  const o=opts.map(f=>'<option value="'+esc(f)+'">'+esc(short(fname(f)))+'</option>').join('');A.innerHTML=o;B.innerHTML=o;if(opts.length>1)B.selectedIndex=1;
+  $('tieWin').value=String(S.tieWin==null?24:S.tieWin);
+  $('tieWin').addEventListener('change',e=>{S.tieWin=+e.target.value;save();renderTies();});
+  const man=(w,txt)=>{const a=A.value,b=B.value;if(normN(a)===normN(b)){toast('Pick two different families');return;}addTie(a,b,w,txt,Date.now(),'');addLog('Who works with who: '+short(fname(a))+' and '+short(fname(b))+', '+txt);save();renderTies();toast('Logged');};
+  $('tieTog').addEventListener('click',()=>man(3,'seen working together (your entry)'));
+  $('tieFight').addEventListener('click',()=>man(-3,'seen fighting (your entry)'));
+  $('tieClear').addEventListener('click',e=>{if(Date.now()-tieClearArm>4000){tieClearArm=Date.now();e.target.textContent='Press again to clear';setTimeout(()=>{e.target.textContent='Clear evidence';},4000);return;}S.ties=[];tieClearArm=0;e.target.textContent='Clear evidence';addLog('Who works with who: evidence cleared');save();renderTies();});
+}
+try{initTies();}catch(e){}
+save();syncToggles();render();tick();setInterval(tick,250);
+})();
+</script>
+</html>
